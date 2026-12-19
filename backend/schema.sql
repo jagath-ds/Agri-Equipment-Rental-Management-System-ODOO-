@@ -230,3 +230,9 @@ CREATE INDEX IF NOT EXISTS ix_bookings_machine_start ON bookings (machine_id, st
 CREATE INDEX IF NOT EXISTS ix_bookings_operator_start ON bookings (operator_id, start_at);
 CREATE INDEX IF NOT EXISTS ix_bills_farmer_id ON bills (farmer_id);
 CREATE INDEX IF NOT EXISTS ix_bills_status ON bills (status);
+CREATE INDEX IF NOT EXISTS ix_bills_booking_id ON bills (booking_id);
+CREATE INDEX IF NOT EXISTS ix_payments_bill_id ON payments (bill_id);
+CREATE INDEX IF NOT EXISTS ix_job_logs_booking_id ON job_logs (booking_id);
+CREATE INDEX IF NOT EXISTS ix_fields_farmer_id ON fields (farmer_id);
+CREATE INDEX IF NOT EXISTS ix_bookings_farmer_id ON bookings (farmer_id);
+CREATE INDEX IF NOT EXISTS ix_notifications_user_id ON notifications (user_id);

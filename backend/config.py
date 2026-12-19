@@ -17,5 +17,11 @@ class Settings(BaseSettings):
 
     frontend_url: str = "http://localhost:5173"
 
+    sms_gateway_url: str = ""
+    sms_gateway_user: str = ""
+    sms_gateway_password: str = ""
+    sms_webhook_key: str = ""
+    sms_only_to: str = ""
+
 
 settings = Settings()

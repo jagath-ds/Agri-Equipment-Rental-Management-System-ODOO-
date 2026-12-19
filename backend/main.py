@@ -1,5 +1,4 @@
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 import psycopg
 from fastapi import FastAPI
@@ -9,17 +8,15 @@ from fastapi.responses import JSONResponse
 
 from config import settings
 from core.errors import AppError
-from database import pool
-from routers import auth, logs, master_data, permissions, system, users
-
-SCHEMA_FILE = Path(__file__).parent / "schema.sql"
+from database import create_tables, pool
+from routers import auth, finances, logs, master_data, permissions, reports, sms, system, users
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     pool.open(wait=True)
     with pool.connection() as conn:
-        conn.execute(SCHEMA_FILE.read_text(encoding="utf-8"))
+        create_tables(conn)
     yield
     pool.close()
 
@@ -58,3 +55,6 @@ app.include_router(permissions.router)
 app.include_router(master_data.router)
 app.include_router(logs.router)
 app.include_router(system.router)
+app.include_router(reports.router)
+app.include_router(finances.router)
+app.include_router(sms.router)

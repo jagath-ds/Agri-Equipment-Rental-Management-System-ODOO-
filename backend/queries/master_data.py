@@ -36,6 +36,10 @@ def find_machine_type(conn, type_id):
     return conn.execute(SELECT_MACHINE_TYPE + " WHERE id = %s", (type_id,)).fetchone()
 
 
+def find_machine_type_by_name(conn, name):
+    return conn.execute(SELECT_MACHINE_TYPE + " WHERE name = %s", (name,)).fetchone()
+
+
 def list_machines(conn):
     return conn.execute(SELECT_MACHINE + " ORDER BY machines.code").fetchall()
 

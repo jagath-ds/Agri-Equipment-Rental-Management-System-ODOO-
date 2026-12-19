@@ -14,6 +14,7 @@ from schemas.master_data import (
     VillageOut,
     VillageUpdate,
 )
+from services import crud
 from services import master_data as master_data_service
 
 router = APIRouter(prefix="/api", tags=["master data"])
@@ -29,7 +30,7 @@ def list_villages(conn=Depends(get_db), user=Depends(get_current_user)):
 
 @router.post("/villages", response_model=VillageOut, status_code=201)
 def create_village(data: VillageCreate, conn=Depends(get_db), access=Depends(can_set_up)):
-    return master_data_service.create(conn, access.user, "villages", data.model_dump())
+    return crud.create(conn, access.user, "villages", data.model_dump())
 
 
 @router.patch("/villages/{village_id}", response_model=VillageOut)
@@ -37,12 +38,12 @@ def update_village(
     village_id: int, data: VillageUpdate, conn=Depends(get_db), access=Depends(can_set_up)
 ):
     values = data.model_dump(exclude_unset=True)
-    return master_data_service.update(conn, access.user, "villages", village_id, values)
+    return crud.update(conn, access.user, "villages", village_id, values)
 
 
 @router.delete("/villages/{village_id}", status_code=204)
 def delete_village(village_id: int, conn=Depends(get_db), access=Depends(can_remove)):
-    master_data_service.delete(conn, access.user, "villages", village_id)
+    crud.delete(conn, access.user, "villages", village_id)
 
 
 @router.get("/machine-types", response_model=list[MachineTypeOut])
@@ -52,7 +53,7 @@ def list_machine_types(conn=Depends(get_db), user=Depends(get_current_user)):
 
 @router.post("/machine-types", response_model=MachineTypeOut, status_code=201)
 def create_machine_type(data: MachineTypeCreate, conn=Depends(get_db), access=Depends(can_set_up)):
-    return master_data_service.create(conn, access.user, "machine_types", data.model_dump())
+    return crud.create(conn, access.user, "machine_types", data.model_dump())
 
 
 @router.patch("/machine-types/{type_id}", response_model=MachineTypeOut)
@@ -60,12 +61,12 @@ def update_machine_type(
     type_id: int, data: MachineTypeUpdate, conn=Depends(get_db), access=Depends(can_set_up)
 ):
     values = data.model_dump(exclude_unset=True)
-    return master_data_service.update(conn, access.user, "machine_types", type_id, values)
+    return crud.update(conn, access.user, "machine_types", type_id, values)
 
 
 @router.delete("/machine-types/{type_id}", status_code=204)
 def delete_machine_type(type_id: int, conn=Depends(get_db), access=Depends(can_remove)):
-    master_data_service.delete(conn, access.user, "machine_types", type_id)
+    crud.delete(conn, access.user, "machine_types", type_id)
 
 
 @router.get("/machines", response_model=list[MachineOut])
@@ -91,4 +92,4 @@ def update_machine(
 
 @router.delete("/machines/{machine_id}", status_code=204)
 def delete_machine(machine_id: int, conn=Depends(get_db), access=Depends(can_remove)):
-    master_data_service.delete(conn, access.user, "machines", machine_id)
+    crud.delete(conn, access.user, "machines", machine_id)

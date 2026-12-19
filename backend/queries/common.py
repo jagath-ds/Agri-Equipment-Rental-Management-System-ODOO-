@@ -1,13 +1,24 @@
 from psycopg import sql
 
 
-def insert_row(conn, table, values):
-    query = sql.SQL("INSERT INTO {} ({}) VALUES ({}) RETURNING id").format(
+def build_insert(table, values):
+    return sql.SQL("INSERT INTO {} ({}) VALUES ({}) RETURNING id").format(
         sql.Identifier(table),
         sql.SQL(", ").join(sql.Identifier(column) for column in values),
         sql.SQL(", ").join(sql.Placeholder() for _ in values),
     )
+
+
+def insert_row(conn, table, values):
+    query = build_insert(table, values)
     return conn.execute(query, list(values.values())).fetchone()["id"]
+
+
+def insert_many(conn, table, rows):
+    query = build_insert(table, rows[0])
+    with conn.cursor() as cursor:
+        cursor.executemany(query, [list(row.values()) for row in rows], returning=True)
+        return [result.fetchone()["id"] for result in cursor.results()]
 
 
 def update_row(conn, table, row_id, changes):

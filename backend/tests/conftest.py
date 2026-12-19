@@ -1,8 +1,10 @@
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
+from config import settings
 from core.rbac import MODULES
 from core.security import create_token, hash_password
 from database import get_db, pool
@@ -10,6 +12,7 @@ from main import app
 from queries.common import insert_row
 
 PASSWORD = "test-pass"
+PASSWORD_HASH = hash_password(PASSWORD)
 
 
 class FakeCommitConnection:
@@ -31,7 +34,7 @@ def client():
 
 
 @pytest.fixture
-def t(client):
+def t(client, monkeypatch):
     with pool.connection() as conn:
         test_conn = FakeCommitConnection(conn)
 
@@ -40,10 +43,13 @@ def t(client):
                 yield test_conn
 
         app.dependency_overrides[get_db] = get_test_db
+        test_pool = SimpleNamespace(connection=lambda: nullcontext(test_conn))
+        monkeypatch.setattr("services.sms.pool", test_pool)
+        monkeypatch.setattr("services.sms.open_connection", test_pool.connection)
+        monkeypatch.setattr(settings, "sms_gateway_url", "")
         try:
-            password_hash = hash_password(PASSWORD)
             roles = {}
-            for name in ("admin", "staff", "farmer"):
+            for name in ("admin", "staff", "operator", "farmer"):
                 roles[name] = conn.execute(
                     "INSERT INTO roles (name) VALUES (%s) "
                     "ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id",
@@ -69,7 +75,7 @@ def t(client):
             def add_user(name, phone, role):
                 return insert_row(
                     conn, "users",
-                    {"name": name, "phone": phone, "password_hash": password_hash,
+                    {"name": name, "phone": phone, "password_hash": PASSWORD_HASH,
                      "role_id": roles[role]},
                 )
 
@@ -125,7 +131,7 @@ def t(client):
             yield SimpleNamespace(
                 client=client, conn=conn, get=get, call=call, login=login, last_log=last_log,
                 admin=admin, staff=staff, farmer=farmer, other=other, roles=roles,
-                village=village, machine_type=machine_type, machine=machine, booking=booking,
+                village=village, field=field, machine_type=machine_type, machine=machine, booking=booking,
             )
         finally:
             app.dependency_overrides.clear()

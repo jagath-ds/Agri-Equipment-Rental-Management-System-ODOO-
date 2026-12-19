@@ -7,7 +7,7 @@ pydantic==2.14.4
 pydantic-settings==2.16.4
 bcrypt==5.0.0
 PyJWT==2.15.1
+httpx2==2.18.1
 
 # Only for running the tests
 pytest==9.2.0
-httpx2==2.18.1
