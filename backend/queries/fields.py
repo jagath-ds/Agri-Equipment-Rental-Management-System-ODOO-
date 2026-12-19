@@ -1,28 +1,35 @@
-from decimal import Decimal
-
 import psycopg
 
 
-def list_fields(conn: psycopg.Connection, farmer_id: int | None = None) -> list[dict]:
-    if farmer_id is not None:
-        sql = """
-            SELECT id, farmer_id, village_id, name, acres
-            FROM fields
-            WHERE farmer_id = %s
-            ORDER BY id DESC
-        """
-        params = (farmer_id,)
-    else:
-        sql = """
-            SELECT id, farmer_id, village_id, name, acres
-            FROM fields
-            ORDER BY id DESC
-        """
-        params = ()
+SELECT_FIELD = """
+    SELECT fields.id, fields.farmer_id, users.name AS farmer_name,
+           users.name_hi AS farmer_name_hi, fields.village_id, villages.name AS village_name,
+           fields.name, fields.acres, fields.created_at
+    FROM fields
+    JOIN users ON users.id = fields.farmer_id
+    JOIN villages ON villages.id = fields.village_id
+"""
 
+
+def list_fields(conn: psycopg.Connection, farmer_id: int | None = None) -> list[dict]:
+    sql = SELECT_FIELD + """
+        WHERE (%s::integer IS NULL OR fields.farmer_id = %s)
+        ORDER BY fields.id DESC
+    """
     with conn.cursor() as cur:
-        cur.execute(sql, params)
+        cur.execute(sql, (farmer_id, farmer_id))
         return cur.fetchall()
+
+
+def get_field(
+    conn: psycopg.Connection, field_id: int, farmer_id: int | None = None
+) -> dict | None:
+    sql = SELECT_FIELD + """
+        WHERE fields.id = %s AND (%s::integer IS NULL OR fields.farmer_id = %s)
+    """
+    with conn.cursor() as cur:
+        cur.execute(sql, (field_id, farmer_id, farmer_id))
+        return cur.fetchone()
 
 
 def get_village_by_id(conn: psycopg.Connection, village_id: int) -> dict | None:
@@ -32,21 +39,14 @@ def get_village_by_id(conn: psycopg.Connection, village_id: int) -> dict | None:
         return cur.fetchone()
 
 
-def insert_field(
-    conn: psycopg.Connection,
-    farmer_id: int,
-    village_id: int,
-    name: str,
-    acres: Decimal,
-) -> dict:
+def field_active_booking_statuses(conn: psycopg.Connection, field_id: int) -> set[str]:
     sql = """
-        INSERT INTO fields (farmer_id, village_id, name, acres)
-        VALUES (%s, %s, %s, %s)
-        RETURNING id, farmer_id, village_id, name, acres
+        SELECT DISTINCT status FROM bookings
+        WHERE field_id = %s AND status IN ('booked', 'in_progress')
     """
     with conn.cursor() as cur:
-        cur.execute(sql, (farmer_id, village_id, name, acres))
-        return cur.fetchone()
+        cur.execute(sql, (field_id,))
+        return {row["status"] for row in cur.fetchall()}
 
 
 def delete_field(

@@ -30,6 +30,9 @@ def check_password(password):
 Phone = Annotated[str, AfterValidator(check_phone)]
 NewPassword = Annotated[str, AfterValidator(check_password)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+MessageText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)
+]
 Positive = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]
 NotNegative = Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2)]
 Number = Annotated[Decimal, PlainSerializer(float, return_type=float, when_used="json")]

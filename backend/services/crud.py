@@ -33,11 +33,11 @@ def create(conn, user, table, values):
 
 
 def update(conn, user, table, row_id, values):
-    before = get_row(conn, table, row_id)
-    if not values:
-        return before
     try:
         with conn.transaction():
+            before = get_row(conn, table, row_id)
+            if not values:
+                return before
             update_row(conn, table, row_id, values)
             after = get_row(conn, table, row_id)
             changes = find_changes(before, after)
@@ -49,9 +49,9 @@ def update(conn, user, table, row_id, values):
 
 
 def delete(conn, user, table, row_id):
-    before = get_row(conn, table, row_id)
     try:
         with conn.transaction():
+            before = get_row(conn, table, row_id)
             delete_row(conn, table, row_id)
             log_action(conn, user, table, row_id, "delete", before)
     except ForeignKeyViolation:

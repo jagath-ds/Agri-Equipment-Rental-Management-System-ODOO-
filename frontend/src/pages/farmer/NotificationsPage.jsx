@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Bell,
@@ -22,11 +22,11 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
 
-const ACTIONABLE_TYPES = new Set(['rain', 'repair', 'conflict']);
+const ACTIONABLE_TYPES = new Set(['rain', 'repair']);
 
 function typeBadgeVariant(type) {
   if (type === 'rain' || type === 'conflict') return 'amber';
-  if (type === 'repair') return 'red';
+  if (type === 'repair' || type === 'breakdown') return 'red';
   if (type === 'confirm' || type === 'straw_reaper') return 'emerald';
   return 'default';
 }
@@ -36,23 +36,33 @@ export function NotificationsPage() {
   const { t, lang } = useI18n();
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
 
   const { data: items = [], isLoading, isError, error, refetch } = useApiQuery({
     queryKey: ['notifications'],
     path: API_PATHS.notifications,
+    params: { mine: true },
     refetchInterval: 8000,
   });
 
   const readMutation = useMutation({
     mutationFn: markNotificationRead,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+    onError: (err) => {
+      if (err.status !== 403) pushToast({ variant: 'error', title: err.message });
+    },
   });
 
   const respondMutation = useMutation({
     mutationFn: ({ id, response }) => respondToNotification(id, response),
-    onSuccess: () => {
+    onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      queryClient.invalidateQueries({ queryKey: ['booking'] });
+      queryClient.invalidateQueries({ queryKey: ['availability'] });
+      queryClient.invalidateQueries({ queryKey: ['callbacks'] });
+      queryClient.invalidateQueries({ queryKey: ['operator-jobs'] });
+      if (saved.response === 'reschedule') navigate(`/bookings?reschedule=${saved.booking_id}`);
       pushToast({ variant: 'success', title: t('notifications.replySaved') });
     },
     onError: (err) => {
@@ -87,7 +97,7 @@ export function NotificationsPage() {
       ) : (
         <div className="space-y-3">
           {items.map((n) => {
-            const isActionable = ACTIONABLE_TYPES.has(n.type);
+            const isActionable = ACTIONABLE_TYPES.has(n.type) && n.booking_id;
             const primaryText = lang === 'hi' ? n.text_hi : n.text_en;
             const secondaryText = lang === 'hi' ? n.text_en : n.text_hi;
             return (
@@ -180,26 +190,30 @@ export function NotificationsPage() {
 
                   {/* Straw reaper post-harvest suggestion CTA */}
                   {n.type === 'straw_reaper' && (
-                    <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
-                      <Link to="/bookings/new?type=straw_reaper">
-                        <Button size="md" className="w-full sm:w-auto">
-                          <Sparkles className="h-4 w-4" />
-                          {t('notifications.bookStrawReaper')}
-                        </Button>
-                      </Link>
-                    </div>
+                    <ActionGuard module="bookings" action="create">
+                      <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
+                        <Link to="/bookings/new?type=straw_reaper">
+                          <Button size="md" className="w-full sm:w-auto">
+                            <Sparkles className="h-4 w-4" />
+                            {t('notifications.bookStrawReaper')}
+                          </Button>
+                        </Link>
+                      </div>
+                    </ActionGuard>
                   )}
 
                   {/* Payment reminder shortcut */}
-                  {n.type === 'reminder' && (
-                    <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
-                      <Link to="/bills">
-                        <Button variant="outline" size="md">
-                          <Receipt className="h-4 w-4" />
-                          {t('notifications.viewBills')}
-                        </Button>
-                      </Link>
-                    </div>
+                  {(n.type === 'reminder' || n.type === 'bill') && (
+                    <ActionGuard module="bills" action="read">
+                      <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
+                        <Link to="/bills">
+                          <Button variant="outline" size="md">
+                            <Receipt className="h-4 w-4" />
+                            {t('notifications.viewBills')}
+                          </Button>
+                        </Link>
+                      </div>
+                    </ActionGuard>
                   )}
                 </CardContent>
               </Card>

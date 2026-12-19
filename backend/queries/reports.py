@@ -1,7 +1,14 @@
 MACHINE_REPORT = """
     WITH work AS (
         SELECT bookings.machine_id, bookings.tractor_id,
-               EXTRACT(EPOCH FROM job_logs.ended_at - job_logs.started_at) / 3600 AS hours,
+               CASE WHEN EXISTS (
+                   SELECT 1 FROM repairs
+                   WHERE repairs.related_booking_id = bookings.id
+                     AND repairs.type = 'breakdown'
+               ) AND job_logs.end_meter IS NOT NULL
+                    THEN GREATEST(job_logs.end_meter - job_logs.start_meter, 0)
+                    ELSE EXTRACT(EPOCH FROM job_logs.ended_at - job_logs.started_at) / 3600
+               END AS hours,
                COALESCE(users.hourly_wage, 0) AS wage
         FROM job_logs
         JOIN bookings ON bookings.id = job_logs.booking_id
@@ -117,7 +124,8 @@ TOTALS = """
          WHERE created_at >= %(from_date)s::date
            AND created_at < %(to_date)s::date + 1) AS repairs,
         emis.paid AS emis_paid,
-        emis.interest AS interest_paid
+        emis.interest AS interest_paid,
+        subsidies.received AS subsidies_received
     FROM (
         SELECT COALESCE(SUM(amount), 0) AS paid, COALESCE(SUM(interest_part), 0) AS interest
         FROM finances
@@ -125,6 +133,13 @@ TOTALS = """
           AND paid_at >= %(from_date)s::date
           AND paid_at < %(to_date)s::date + 1
     ) AS emis
+    CROSS JOIN (
+        SELECT COALESCE(SUM(amount), 0) AS received
+        FROM finances
+        WHERE type = 'subsidy' AND status = 'received'
+          AND paid_at >= %(from_date)s::date
+          AND paid_at < %(to_date)s::date + 1
+    ) AS subsidies
     CROSS JOIN (
         SELECT COALESCE(SUM(deposit_applied), 0) AS deposits_kept
         FROM tool_rentals
@@ -136,7 +151,14 @@ TOTALS = """
 OPERATOR_PAY = """
     WITH work AS (
         SELECT bookings.operator_id,
-               SUM(EXTRACT(EPOCH FROM job_logs.ended_at - job_logs.started_at)) / 3600 AS hours
+               SUM(CASE WHEN EXISTS (
+                   SELECT 1 FROM repairs
+                   WHERE repairs.related_booking_id = bookings.id
+                     AND repairs.type = 'breakdown'
+               ) AND job_logs.end_meter IS NOT NULL
+                    THEN GREATEST(job_logs.end_meter - job_logs.start_meter, 0)
+                    ELSE EXTRACT(EPOCH FROM job_logs.ended_at - job_logs.started_at) / 3600
+               END) AS hours
         FROM job_logs
         JOIN bookings ON bookings.id = job_logs.booking_id
         WHERE job_logs.ended_at >= %(from_date)s::date
@@ -195,13 +217,26 @@ DUES_BY_VILLAGE = """
 
 TOOLS_SUMMARY = """
     SELECT
-        COALESCE(SUM(deposit) FILTER (WHERE returned_at IS NULL), 0) AS deposits_held,
-        COUNT(*) FILTER (WHERE returned_at IS NULL AND due_at < now()) AS late_returns,
-        COALESCE(SUM(damage_fee) FILTER (
-            WHERE returned_at >= %(from_date)s::date
-              AND returned_at < %(to_date)s::date + 1
+        COALESCE(SUM(tool_rentals.deposit) FILTER (WHERE tool_rentals.returned_at IS NULL), 0)
+            AS deposits_held,
+        COUNT(*) FILTER (WHERE tool_rentals.returned_at IS NULL AND tool_rentals.due_at < now())
+            AS late_returns,
+        COALESCE(SUM(
+            LEAST(
+                tool_rentals.damage_fee,
+                GREATEST(
+                    tool_rentals.deposit_applied
+                    - COALESCE(tool_rentals.rental_charge, 0)
+                    - tool_rentals.late_fee,
+                    0
+                ) + COALESCE(bills.paid_amount, 0)
+            )
+        ) FILTER (
+            WHERE tool_rentals.returned_at >= %(from_date)s::date
+              AND tool_rentals.returned_at < %(to_date)s::date + 1
         ), 0) AS damage_collected
     FROM tool_rentals
+    LEFT JOIN bills ON bills.tool_rental_id = tool_rentals.id
 """
 
 

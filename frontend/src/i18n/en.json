@@ -2,8 +2,6 @@
   "app": {
     "name": "Dharti Agri Rentals",
     "tagline": "Indore Rural Machinery Desk",
-    "mockBadge": "Mock API",
-    "liveBadge": "Live API",
     "switchLang": "हिन्दी",
     "darkMode": "Dark mode",
     "lightMode": "Light mode",
@@ -40,7 +38,8 @@
       "finances": "Loans & Subsidy",
       "users": "Users",
       "permissions": "Roles & Permissions",
-      "logs": "Audit & SMS Logs"
+      "logs": "Audit & SMS Logs",
+      "setup": "Machines & Prices"
     },
     "noModules": "No modules enabled for your role yet. Ask Admin to update permissions."
   },
@@ -112,7 +111,7 @@
   },
   "book": {
     "title": "Book a Machine",
-    "subtitle": "Pick machine type, saved field, crop, and date. Free slots come live from the API.",
+    "subtitle": "Pick a machine, your field, the crop and any time between 6:00 am and 7:30 pm.",
     "backToBookings": "Back to Bookings",
     "machineType": "1. Machine Type",
     "needsTractor": "Paired with tractor",
@@ -122,17 +121,28 @@
     "addFieldLink": "Add a field first",
     "crop": "Crop",
     "date": "Preferred Date",
-    "freeSlots": "3. Available Slots (IST)",
-    "loadingSlots": "Checking free slots...",
-    "noSlots": "No free slots for this date. Try another day.",
-    "travelGap": "{{min}} min travel gap",
-    "mockConflictTag": "Busy demo slot (tests 409)",
+    "freeSlots": "3. Choose Your Time (IST)",
+    "loadingSlots": "Checking...",
+    "noSlots": "Nothing is free on this day. Try another day.",
     "confirmBooking": "Confirm Booking",
     "confirming": "Booking...",
     "successTitle": "Booking Confirmed!",
-    "successDesc": "Queue #{{queue}} • Job Code: {{code}}"
+    "successDesc": "Queue #{{queue}} • Job Code: {{code}}",
+    "chooseFarmer": "Choose a farmer",
+    "freeTimes": "Free on this day (tap to fill in)",
+    "startTime": "From",
+    "endTime": "To",
+    "hoursHint": "Any time between 6:00 am and 7:30 pm, at least 30 minutes.",
+    "outsideHours": "Choose a time between 6:00 am and 7:30 pm.",
+    "endBeforeStart": "The end must be after the start.",
+    "tooShort": "Book at least 30 minutes.",
+    "timeIsFree": "Free: {{machine}} with {{operator}}",
+    "timeIsTaken": "No machine and operator are free for this whole time.",
+    "nextFree": "Next free",
+    "useThisTime": "Use this time"
   },
   "bookings": {
+    "when": "Date and time",
     "title": "My Bookings",
     "staffTitle": "Bookings",
     "subtitle": "Track status, queue number, operator, and your 4-digit job code.",
@@ -159,7 +169,11 @@
     "emptyDesc": "Book a tractor, seed drill, harvester, or straw reaper to get started.",
     "filterAll": "All",
     "detailTitle": "Booking #{{id}}",
-    "backToList": "Back to Bookings"
+    "backToList": "Back to Bookings",
+    "needsMove": "Machine or operator missing",
+    "move": "Find another machine",
+    "movedToast": "Moved to {{machines}} with {{operator}}. The farmer has been told.",
+    "moveFailed": "Nothing else is free at this time. Please reschedule."
   },
   "notifications": {
     "title": "Notifications",
@@ -182,7 +196,11 @@
       "conflict": "Slot Conflict",
       "straw_reaper": "Straw Reaper",
       "reminder": "Payment Reminder",
-      "custom": "Message"
+      "custom": "Message",
+      "bill": "Bill",
+      "breakdown": "Breakdown",
+      "change": "Update",
+      "service": "Service due"
     }
   },
   "bills": {
@@ -207,17 +225,6 @@
     "emptyTitle": "No bills yet",
     "emptyDesc": "Once an operator completes your job, the itemised bill appears here automatically."
   },
-  "phase": {
-    "badge": "Phase {{phase}} next",
-    "desc": "Auth, DB-driven sidebar, route guard, and shared components are live. Full interactive screen arrives in Phase {{phase}}.",
-    "permSummary": "Your DB permissions for this view",
-    "scope": "Scope",
-    "testErrors": "Verify Phase 1 Error Handling",
-    "test403": "Test 403 Toast",
-    "test404": "Test 404 Page",
-    "test409": "Test 409 Conflict",
-    "test401": "Test 401 Redirect"
-  },
   "status": {
     "booked": "Booked",
     "in_progress": "In Progress",
@@ -240,12 +247,13 @@
     "pending": "Pending",
     "keep": "Keep",
     "reschedule": "Reschedule",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "paused": "Paused"
   },
   "staff": {
     "callbacks": {
       "title": "Callbacks (Missed Calls)",
-      "subtitle": "Oldest open calls first. Book now auto-closes the callback when saved.",
+      "subtitle": "Oldest open calls first. Saving the booking closes the callback.",
       "logMissed": "Log Missed Call",
       "phonePlaceholder": "10-digit phone",
       "notePlaceholder": "Optional note (e.g. needs seed drill)",
@@ -271,7 +279,9 @@
       "areaUnit": "Unit",
       "areaValue": "Area",
       "bookFor": "Book Now",
-      "createdToast": "Farmer added (default PIN ready)."
+      "createdToast": "Farmer added.",
+      "pinTitle": "Login PIN for {{name}}",
+      "pinHint": "Tell the farmer this PIN now. It is shown only once. Admin can reset it later."
     },
     "schedule": {
       "title": "Schedule Board & Rain Alert",
@@ -315,8 +325,13 @@
       "onLeave": "On Leave",
       "available": "Available",
       "repairLogged": "Repair logged — machine set to In Repair.",
-      "repairCompleted": "Repair marked done — machine available.",
-      "servicedToast": "Service recorded."
+      "repairCompleted": "Repair marked done.",
+      "servicedToast": "Service recorded.",
+      "repairKind": "Type",
+      "kindBreakdown": "Breakdown",
+      "kindService": "Service",
+      "leaveSaved": "{{name}} is on leave. {{count}} job(s) moved to other operators.",
+      "leaveLeft": "{{count}} job(s) have no free operator. See Bookings."
     },
     "tools": {
       "title": "Small Tools Counter",
@@ -335,7 +350,8 @@
       "refund": "Refund",
       "extraKhata": "Extra to Khata",
       "checkedOut": "Tool checked out (₹1,000 deposit).",
-      "checkedIn": "Tool returned and settled."
+      "checkedIn": "Tool returned and settled.",
+      "lateReason": "Reason for changing the late days"
     },
     "billing": {
       "title": "Billing Desk & Payments",
@@ -374,7 +390,6 @@
       "endTitle": "End Job & Submit",
       "endMeter": "End Hour Meter",
       "acresCovered": "Acres Covered",
-      "stuckMins": "Stuck Time (minutes)",
       "photo": "Field Photo",
       "photoPicked": "Photo selected:",
       "jobCode": "Farmer's 4-digit Job Code",
@@ -387,8 +402,14 @@
       "endedToast": "Job finished! Bill sent to farmer.",
       "elapsed": "Elapsed Time",
       "meterStart": "Start Meter",
+      "lastMeter": "Last Meter",
       "meterEnd": "End Meter",
-      "stuckTotal": "Stuck Minutes"
+      "stuckTotal": "Stuck Minutes",
+      "currentMeter": "Hour meter now",
+      "currentMeterHint": "Enter the reading before you pause and before you resume. Only engine time while stuck is taken off the bill.",
+      "blockedTitle": "{{machine}} is in repair",
+      "blockedStart": "You cannot start this job. The office can give it another machine.",
+      "blockedResume": "The office has been told. You can resume when they mark the repair done. Or end the job below with the acres finished so far, and the office will book the rest."
     },
     "diesel": {
       "title": "Add Diesel",
@@ -398,7 +419,8 @@
       "cost": "Cost (₹)",
       "saveBtn": "Save Diesel Entry",
       "savedToast": "Diesel entry saved.",
-      "recent": "Recent Diesel Entries"
+      "recent": "Recent Diesel Entries",
+      "forJob": "Saved with job #{{id}} ({{name}})"
     },
     "breakdown": {
       "title": "Report Breakdown",
@@ -408,7 +430,8 @@
       "issuePlaceholder": "e.g. Thresher belt broke in field",
       "submitBtn": "REPORT BREAKDOWN",
       "savedToast": "Breakdown reported! Machine marked In Repair.",
-      "history": "Reported Breakdowns & Repairs"
+      "history": "Reported Breakdowns & Repairs",
+      "choose": "Which machine broke down?"
     }
   },
   "owner": {
@@ -436,7 +459,10 @@
     "financesSubtitle": "Track loan EMIs and the 40% Combine Harvester subsidy claim status.",
     "markPaid": "Mark Paid",
     "markReceived": "Mark Received",
-    "received": "Received"
+    "received": "Received",
+    "villageDuesTitle": "Money Owed by Village",
+    "villageDuesLine": "{{farmers}} farmer(s), {{bills}} bill(s)",
+    "financeSaved": "Saved."
   },
   "admin": {
     "usersTitle": "Users & Roles",
@@ -455,6 +481,40 @@
     "tabAudit": "Audit Logs",
     "systemStatus": "System Status",
     "dbOk": "DB Connected",
-    "failedSms": "Failed SMS"
+    "failedSms": "Failed SMS",
+    "setupTitle": "Machines, Prices & Villages",
+    "setupSubtitle": "A new price applies to new bookings only.",
+    "tabTypes": "Types & prices",
+    "tabMachines": "Machines & tools",
+    "tabVillages": "Villages",
+    "add": "Add",
+    "edit": "Edit",
+    "remove": "Delete",
+    "confirmRemove": "Delete this record?",
+    "saved": "Saved.",
+    "removed": "Deleted.",
+    "fields": {
+      "name": "Name",
+      "unit": "Unit",
+      "rate": "Rate (₹)",
+      "needs_tractor": "Needs a tractor",
+      "is_small_tool": "Small tool",
+      "service_interval_hours": "Service every (hours)",
+      "code": "Code",
+      "type_id": "Type",
+      "engine_hours": "Engine hours",
+      "service_due_at_hours": "Service due at (hours)",
+      "district": "District",
+      "bigha_to_acre": "Acres in one bigha",
+      "status": "Status",
+      "phone": "Phone",
+      "role": "Role",
+      "village": "Village",
+      "password": "Password",
+      "hourly_wage": "Hourly wage (₹)",
+      "group_discount_pct": "Group discount (%)"
+    },
+    "editUser": "Edit User",
+    "userSaved": "User saved."
   }
 }

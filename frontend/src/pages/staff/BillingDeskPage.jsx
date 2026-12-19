@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { BellRing, IndianRupee, Printer, Wallet } from 'lucide-react';
 import { API_PATHS } from '@/api/config';
@@ -6,6 +6,7 @@ import { recordPayment, sendPaymentReminders } from '@/api/staff';
 import { useApiQuery } from '@/hooks/useApiQuery';
 import { useToast } from '@/hooks/useToast';
 import { useI18n } from '@/i18n';
+import { machineName, unitName } from '@/lib/names';
 import { formatINR, formatIST, formatISTDate } from '@/lib/format';
 import { ActionGuard } from '@/components/shared/ActionGuard';
 import { FormDialog } from '@/components/shared/FormDialog';
@@ -25,6 +26,15 @@ export function BillingDeskPage() {
   const [payTarget, setPayTarget] = useState(null);
   const [amount, setAmount] = useState('');
   const [mode, setMode] = useState('upi');
+  const [printId, setPrintId] = useState(null);
+
+  useEffect(() => {
+    if (!printId) return undefined;
+    const clear = () => setPrintId(null);
+    window.addEventListener('afterprint', clear);
+    window.print();
+    return () => window.removeEventListener('afterprint', clear);
+  }, [printId]);
 
   const { data: billsData, isLoading, isError, error, refetch } = useApiQuery({
     queryKey: ['bills'],
@@ -38,13 +48,18 @@ export function BillingDeskPage() {
   const payMutation = useMutation({
     mutationFn: recordPayment,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['bills'] });
-      queryClient.invalidateQueries({ queryKey: ['payments'] });
+      ['bills', 'payments', 'owner-report', 'village-dues', 'audit-logs'].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] })
+      );
       pushToast({ variant: 'success', title: t('staff.billing.paymentSaved') });
       setPayTarget(null);
       setAmount('');
     },
     onError: (err) => {
+      if (err.status === 409) {
+        queryClient.invalidateQueries({ queryKey: ['bills'] });
+        queryClient.invalidateQueries({ queryKey: ['payments'] });
+      }
       if (err.status !== 403) pushToast({ variant: 'error', title: err.message });
     },
   });
@@ -52,9 +67,13 @@ export function BillingDeskPage() {
   const remindMutation = useMutation({
     mutationFn: sendPaymentReminders,
     onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ['notifications'] });
-      queryClient.invalidateQueries({ queryKey: ['sms-messages'] });
+      ['notifications', 'sms-messages', 'audit-logs', 'system-status'].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] })
+      );
       pushToast({ variant: 'success', title: t('staff.billing.remindersSent', { count: res.count }) });
+    },
+    onError: (err) => {
+      if (err.status !== 403) pushToast({ variant: 'error', title: err.message });
     },
   });
 
@@ -76,12 +95,17 @@ export function BillingDeskPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => window.print()}>
+          <Button variant="outline" className="print:hidden" onClick={() => window.print()}>
             <Printer className="h-4 w-4" />
             {t('staff.billing.printBill')}
           </Button>
-          <ActionGuard module="payments" action="create">
-            <Button variant="warning" disabled={remindMutation.isPending} onClick={() => remindMutation.mutate()}>
+          <ActionGuard module="bills" action="update" requireAllScope>
+            <Button
+              variant="warning"
+              className="print:hidden"
+              disabled={remindMutation.isPending}
+              onClick={() => window.confirm(`${t('staff.billing.sendReminders')}?`) && remindMutation.mutate()}
+            >
               <BellRing className="h-4 w-4" />
               {t('staff.billing.sendReminders')}
             </Button>
@@ -90,7 +114,7 @@ export function BillingDeskPage() {
       </div>
 
       {/* Totals */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className={`${printId ? 'print:hidden ' : ''}grid grid-cols-1 gap-3 sm:grid-cols-3`}>
         <Card className="border-red-200 dark:border-red-900">
           <CardContent className="p-4">
             <p className="text-xs text-slate-500 uppercase">{t('bills.totalDue')}</p>
@@ -114,7 +138,7 @@ export function BillingDeskPage() {
       {/* Bills list */}
       <div className="space-y-3">
         {bills.map((bill) => (
-          <Card key={bill.id}>
+          <Card key={bill.id} className={printId && printId !== bill.id ? 'print:hidden' : ''}>
             <CardContent className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center">
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -122,7 +146,16 @@ export function BillingDeskPage() {
                   <StatusBadge status={bill.status} />
                 </div>
                 <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  {lang === 'hi' ? bill.description_hi || bill.description : bill.description}
+                  {(lang === 'hi' && bill.farmer_name_hi) || bill.farmer_name} • {machineName(bill.description, lang)}
+                </p>
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  {bill.qty} {unitName(bill.unit, lang)} × {formatINR(bill.rate)}
+                  {bill.discount > 0 && ` − ${formatINR(bill.discount)}`}
+                  {bill.meter_end != null && ` • ${t('bills.meter')}: ${bill.meter_start} → ${bill.meter_end}`}
+                  {bill.stuck_hours > 0 && ` • ${t('bills.stuckRemoved')}: ${bill.stuck_hours}`}
+                  {bill.late_fee > 0 && ` • ${t('bills.lateFee')}: ${formatINR(bill.late_fee)}`}
+                  {bill.damage_fee > 0 && ` • ${t('bills.damageFee')}: ${formatINR(bill.damage_fee)}`}
+                  {bill.deposit_adjusted > 0 && ` • ${t('bills.depositAdjusted')}: −${formatINR(bill.deposit_adjusted)}`}
                 </p>
                 <p className="text-xs text-slate-500">
                   {formatISTDate(bill.created_at, lang)} • {t('bills.totalAmount')}: {formatINR(bill.amount)} • {t('bills.paid')}: {formatINR(bill.paid_amount)} • GST ₹0
@@ -136,10 +169,20 @@ export function BillingDeskPage() {
                     {formatINR(bill.due_amount)}
                   </p>
                 </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="print:hidden"
+                  aria-label={`${t('staff.billing.printBill')} #${bill.id}`}
+                  onClick={() => setPrintId(bill.id)}
+                >
+                  <Printer className="h-4 w-4" />
+                </Button>
                 {bill.due_amount > 0 && (
-                  <ActionGuard module="payments" action="create">
+                  <ActionGuard module="payments" action="create" requireAllScope>
                     <Button
                       size="sm"
+                      className="print:hidden"
                       onClick={() => {
                         setPayTarget(bill);
                         setAmount(String(bill.due_amount));
@@ -157,7 +200,7 @@ export function BillingDeskPage() {
       </div>
 
       {/* Recent payments */}
-      <Card>
+      <Card className="print:hidden">
         <CardHeader className="pb-2">
           <CardTitle className="text-base">{t('staff.billing.recentPayments')}</CardTitle>
         </CardHeader>
@@ -168,7 +211,7 @@ export function BillingDeskPage() {
               className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 px-3 py-2 text-xs dark:border-slate-800"
             >
               <span>
-                <strong>{p.farmer_name}</strong> • Bill #{p.bill_id} • {p.mode.toUpperCase()}
+                <strong>{(lang === 'hi' && p.farmer_name_hi) || p.farmer_name}</strong> • Bill #{p.bill_id} • {p.mode.toUpperCase()}
               </span>
               <span className="font-semibold text-emerald-700 dark:text-emerald-400">
                 {formatINR(p.amount)} • {formatIST(p.created_at, lang)}
@@ -192,7 +235,8 @@ export function BillingDeskPage() {
           <label className="mb-1 block text-xs font-medium">{t('staff.billing.amount')}</label>
           <Input
             type="number"
-            min="1"
+            min="0.01"
+            step="0.01"
             max={payTarget?.due_amount || undefined}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}

@@ -5,9 +5,11 @@ import { AlertTriangle, CalendarRange, CloudRain, ListOrdered, Plus } from 'luci
 import { API_PATHS } from '@/api/config';
 import { sendRainAlert } from '@/api/staff';
 import { useApiQuery } from '@/hooks/useApiQuery';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/hooks/useToast';
 import { useI18n } from '@/i18n';
-import { formatIST } from '@/lib/format';
+import { machineName, villageName } from '@/lib/names';
+import { formatISTTime, istDay } from '@/lib/format';
 import { ActionGuard } from '@/components/shared/ActionGuard';
 import { FormDialog } from '@/components/shared/FormDialog';
 import { StatusBadge } from '@/components/shared/StatusBadge';
@@ -23,16 +25,21 @@ export function ScheduleBoardPage() {
   const { t, lang } = useI18n();
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
+  const { can, isAllScope } = usePermissions();
+  const canReadMachines = can('machines', 'read') && isAllScope('machines');
+  const canReadRain = can('notifications', 'read') && isAllScope('notifications');
 
-  const [date, setDate] = useState('2026-12-20');
+  const [date, setDate] = useState(istDay());
+  const [rainDate, setRainDate] = useState(istDay());
   const [rainOpen, setRainOpen] = useState(false);
-  const [selectedVillages, setSelectedVillages] = useState(['Depalpur']);
+  const [selectedVillages, setSelectedVillages] = useState([]);
 
   const { data: machines = [], isLoading: mLoading, isError: mError, error: mErr, refetch: refetchM } = useApiQuery({
     queryKey: ['machines'],
     path: API_PATHS.machines,
+    enabled: canReadMachines,
   });
-  const { data: bookings = [], isLoading: bLoading } = useApiQuery({
+  const { data: bookings = [], isLoading: bLoading, isError: bError, error: bErr, refetch: refetchB } = useApiQuery({
     queryKey: ['bookings'],
     path: API_PATHS.bookings,
     refetchInterval: 8000,
@@ -42,41 +49,45 @@ export function ScheduleBoardPage() {
     path: API_PATHS.villages,
     staleTime: 5 * 60 * 1000,
   });
-  const { data: notifications = [] } = useApiQuery({
-    queryKey: ['notifications'],
-    path: API_PATHS.notifications,
+  const { data: replies = { pending: [], replied: [] } } = useApiQuery({
+    queryKey: ['rain-status', date],
+    path: API_PATHS.rainStatus,
+    params: { date },
+    enabled: Boolean(date) && canReadRain,
     refetchInterval: 8000,
   });
 
   const rainMutation = useMutation({
     mutationFn: sendRainAlert,
     onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ['bookings'] });
-      queryClient.invalidateQueries({ queryKey: ['notifications'] });
-      queryClient.invalidateQueries({ queryKey: ['sms-messages'] });
-      pushToast({ variant: 'success', title: t('staff.schedule.rainSentToast', { count: res.count }) });
+      ['bookings', 'rain-status', 'notifications', 'sms-messages', 'audit-logs'].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] })
+      );
+      pushToast({ variant: 'success', title: t('staff.schedule.rainSentToast', { count: res.notified_count }) });
       setRainOpen(false);
+      setSelectedVillages([]);
     },
     onError: (err) => {
       if (err.status !== 403) pushToast({ variant: 'error', title: err.message });
     },
   });
 
-  const toggleVillage = (name) => {
+  const toggleVillage = (id) => {
     setSelectedVillages((prev) =>
-      prev.includes(name) ? prev.filter((v) => v !== name) : [...prev, name]
+      prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]
     );
   };
 
   if (mLoading || bLoading) return <PageSkeleton />;
   if (mError) return <NetworkErrorState message={mErr?.message} onRetry={() => refetchM()} />;
+  if (bError) return <NetworkErrorState message={bErr?.message} onRetry={() => refetchB()} />;
 
   const fleetMachines = machines.filter((m) => !m.is_tool);
   const dayBookings = bookings.filter((b) => b.status !== 'cancelled' && (!date || (b.start_at || '').startsWith(date)));
-  const queueList = [...bookings]
+  const queueList = dayBookings
     .filter((b) => b.status === 'booked')
-    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
-  const rainAlerts = notifications.filter((n) => n.type === 'rain' || n.type === 'repair');
+    .sort((a, b) => a.queue_no - b.queue_no);
+  const rainAlerts = [...replies.pending, ...replies.replied];
 
   return (
     <div className="space-y-5">
@@ -96,8 +107,15 @@ export function ScheduleBoardPage() {
             value={date}
             onChange={(e) => setDate(e.target.value)}
           />
-          <ActionGuard module="notifications" action="create">
-            <Button variant="warning" onClick={() => setRainOpen(true)}>
+          <ActionGuard module="notifications" action="create" requireAllScope>
+            <Button
+              variant="warning"
+              onClick={() => {
+                setRainDate(date || istDay());
+                setSelectedVillages([]);
+                setRainOpen(true);
+              }}
+            >
               <CloudRain className="h-4 w-4" />
               {t('staff.schedule.rainSend')}
             </Button>
@@ -124,7 +142,7 @@ export function ScheduleBoardPage() {
                   <div>
                     <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">{m.code}</span>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {lang === 'hi' ? m.type_name_hi : m.type_name}
+                      {machineName(m.type_name, lang)}
                     </p>
                   </div>
                   <StatusBadge status={m.status} />
@@ -139,7 +157,7 @@ export function ScheduleBoardPage() {
                         key={b.id}
                         to={`/bookings/${b.id}`}
                         className={`flex flex-col gap-0.5 rounded-xl border px-3 py-2 text-xs transition hover:shadow-sm ${
-                          b.delay_flag
+                          b.delay_flag || b.needs_move
                             ? 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-100'
                             : b.status === 'in_progress'
                             ? 'border-emerald-400 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-100'
@@ -147,12 +165,12 @@ export function ScheduleBoardPage() {
                         }`}
                       >
                         <div className="flex items-center gap-1.5 font-semibold">
-                          <span>#{b.queue_no} {b.farmer_name}</span>
-                          {b.delay_flag && <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />}
+                          <span>#{b.queue_no} {(lang === 'hi' && b.farmer_name_hi) || b.farmer_name}</span>
+                          {(b.delay_flag || b.needs_move) && <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />}
                         </div>
                         <span className="opacity-80">
-                          {formatIST(b.start_at, lang).split(',').pop()} • {b.machine_code}
-                          {b.tractor_code ? ` + ${b.tractor_code}` : ''} • {lang === 'hi' ? b.village_name_hi : b.village_name}
+                          {formatISTTime(b.start_at, lang)} – {formatISTTime(b.end_at, lang)} • {b.machine_code}
+                          {b.tractor_code ? ` + ${b.tractor_code}` : ''} • {villageName(b.village_name, lang)}
                         </span>
                       </Link>
                     ))
@@ -177,17 +195,17 @@ export function ScheduleBoardPage() {
             {queueList.length === 0 ? (
               <p className="text-sm text-slate-500">{t('staff.schedule.noBookingsDay')}</p>
             ) : (
-              queueList.map((b, idx) => (
+              queueList.map((b) => (
                 <div
                   key={b.id}
                   className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5 text-sm dark:border-slate-800 dark:bg-slate-800/40"
                 >
                   <div className="min-w-0">
                     <p className="font-semibold text-slate-900 dark:text-slate-100">
-                      #{idx + 1} • {b.farmer_name}
+                      #{b.queue_no} • {(lang === 'hi' && b.farmer_name_hi) || b.farmer_name}
                     </p>
                     <p className="text-xs text-slate-500">
-                      {b.machine_code}{b.tractor_code ? ` + ${b.tractor_code}` : ''} • {formatIST(b.start_at, lang)}
+                      {b.machine_code}{b.tractor_code ? ` + ${b.tractor_code}` : ''} • {formatISTTime(b.start_at, lang)} – {formatISTTime(b.end_at, lang)}
                     </p>
                   </div>
                   <StatusBadge status={b.status} />
@@ -209,13 +227,14 @@ export function ScheduleBoardPage() {
             {rainAlerts.length === 0 ? (
               <p className="text-sm text-slate-500">—</p>
             ) : (
-              rainAlerts.slice(0, 6).map((n) => (
+              rainAlerts.map((n) => (
                 <div
-                  key={n.id}
+                  key={n.notification_id}
                   className="flex items-start justify-between gap-2 rounded-xl border border-slate-100 px-3 py-2.5 text-xs dark:border-slate-800"
                 >
                   <p className="line-clamp-2 text-slate-700 dark:text-slate-300">
-                    {lang === 'hi' ? n.text_hi : n.text_en}
+                    <strong>{n.farmer_name}</strong> • +91 {n.phone}
+                    {n.booking_id != null ? ` • #${n.booking_id}` : ''}
                   </p>
                   {n.response ? (
                     <StatusBadge status={n.response} />
@@ -234,16 +253,20 @@ export function ScheduleBoardPage() {
         open={rainOpen}
         title={t('staff.schedule.rainTitle')}
         description={t('staff.schedule.rainDesc')}
-        onClose={() => setRainOpen(false)}
+        onClose={() => {
+          setRainOpen(false);
+          setSelectedVillages([]);
+        }}
         submitLabel={t('staff.schedule.rainSend')}
+        submitDisabled={selectedVillages.length === 0 || !rainDate}
         submitting={rainMutation.isPending}
-        onSubmit={() => rainMutation.mutate({ date, village_names: selectedVillages })}
+        onSubmit={() => rainMutation.mutate({ date: rainDate, village_ids: selectedVillages })}
       >
         <div>
           <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
             {t('staff.schedule.date')}
           </label>
-          <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          <Input type="date" value={rainDate} onChange={(e) => setRainDate(e.target.value)} required />
         </div>
         <div>
           <p className="mb-2 text-sm font-medium text-slate-700 dark:text-slate-300">
@@ -251,7 +274,7 @@ export function ScheduleBoardPage() {
           </p>
           <div className="grid grid-cols-2 gap-2">
             {villages.map((v) => {
-              const checked = selectedVillages.includes(v.name);
+              const checked = selectedVillages.includes(v.id);
               return (
                 <label
                   key={v.id}
@@ -264,10 +287,10 @@ export function ScheduleBoardPage() {
                   <input
                     type="checkbox"
                     checked={checked}
-                    onChange={() => toggleVillage(v.name)}
+                    onChange={() => toggleVillage(v.id)}
                     className="accent-emerald-600"
                   />
-                  <span>{lang === 'hi' ? v.name_hi || v.name : v.name}</span>
+                  <span>{villageName(v.name, lang)}</span>
                 </label>
               );
             })}

@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Fuel } from 'lucide-react';
 import { API_PATHS } from '@/api/config';
 import { createDieselEntry } from '@/api/operator';
 import { useApiQuery } from '@/hooks/useApiQuery';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/hooks/useToast';
 import { useI18n } from '@/i18n';
+import { machineName } from '@/lib/names';
 import { formatINR, formatIST } from '@/lib/format';
 import { ActionGuard } from '@/components/shared/ActionGuard';
 import { NetworkErrorState } from '@/components/feedback/ErrorState';
@@ -19,15 +21,28 @@ export function DieselPage() {
   const { t, lang } = useI18n();
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
+  const { can, isAllScope } = usePermissions();
 
   const [machineId, setMachineId] = useState('');
   const [litres, setLitres] = useState('');
   const [cost, setCost] = useState('');
 
-  const { data: machines = [] } = useApiQuery({
-    queryKey: ['machines-picker'],
-    path: `${API_PATHS.machines}/picker`,
+  const { data: allMachines = [] } = useApiQuery({
+    queryKey: ['machines'],
+    path: API_PATHS.machines,
+    enabled: can('machines', 'read') && isAllScope('machines'),
   });
+  const { data: jobs = [] } = useApiQuery({
+    queryKey: ['operator-jobs'],
+    path: API_PATHS.jobs,
+    enabled: can('jobs', 'read'),
+  });
+  const machines = useMemo(() => allMachines.filter((m) => !m.is_tool), [allMachines]);
+  const currentJob = jobs.find(
+    (job) =>
+      ['in_progress', 'paused'].includes(job.status) &&
+      [job.machine_id, job.tractor_id].includes(Number(machineId))
+  );
   const { data: entries = [], isLoading, isError, error, refetch } = useApiQuery({
     queryKey: ['diesel'],
     path: API_PATHS.diesel,
@@ -43,6 +58,8 @@ export function DieselPage() {
     mutationFn: createDieselEntry,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['diesel'] });
+      queryClient.invalidateQueries({ queryKey: ['owner-report'] });
+      queryClient.invalidateQueries({ queryKey: ['audit-logs'] });
       setLitres('');
       setCost('');
       pushToast({ variant: 'success', title: t('operator.diesel.savedToast') });
@@ -76,6 +93,7 @@ export function DieselPage() {
                   machine_id: Number(machineId),
                   litres: Number(litres),
                   cost: Number(cost),
+                  ...(currentJob ? { booking_id: currentJob.booking_id } : {}),
                 });
               }}
             >
@@ -85,14 +103,23 @@ export function DieselPage() {
                   value={machineId}
                   onChange={(e) => setMachineId(e.target.value)}
                   className="focus-ring h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  required
                 >
                   {machines.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.code} — {lang === 'hi' ? m.type_name_hi : m.type_name}
+                      {m.code} — {machineName(m.type_name, lang)}
                     </option>
                   ))}
                 </select>
-              </div>
+                {currentJob && (
+                    <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-400">
+                      {t('operator.diesel.forJob', {
+                        id: currentJob.booking_id,
+                        name: (lang === 'hi' && currentJob.farmer_name_hi) || currentJob.farmer_name,
+                      })}
+                    </p>
+                  )}
+                </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -100,8 +127,8 @@ export function DieselPage() {
                   <Input
                     className="h-12 text-base"
                     type="number"
-                    step="0.1"
-                    min="0.1"
+                    step="0.01"
+                    min="0.01"
                     value={litres}
                     onChange={(e) => setLitres(e.target.value)}
                     required
@@ -112,7 +139,8 @@ export function DieselPage() {
                   <Input
                     className="h-12 text-base"
                     type="number"
-                    min="1"
+                    step="0.01"
+                    min="0"
                     value={cost}
                     onChange={(e) => setCost(e.target.value)}
                     required
@@ -120,7 +148,12 @@ export function DieselPage() {
                 </div>
               </div>
 
-              <Button type="submit" size="lg" className="h-14 w-full text-base font-bold" disabled={saveMutation.isPending}>
+              <Button
+                type="submit"
+                size="lg"
+                className="h-14 w-full text-base font-bold"
+                disabled={saveMutation.isPending || !machineId}
+              >
                 <Fuel className="h-5 w-5" />
                 {t('operator.diesel.saveBtn')}
               </Button>

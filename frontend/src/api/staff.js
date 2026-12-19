@@ -2,7 +2,7 @@
 import { API_PATHS } from './config';
 import { apiRequest } from './client';
 
-/** Lists callbacks (pass ?status=open|closed|all). Open list is sorted oldest first. */
+/** Lists callbacks (pass ?status=open|done). Open list is sorted oldest first. */
 export function fetchCallbacks(params) {
   return apiRequest(API_PATHS.callbacks, { params });
 }
@@ -12,9 +12,9 @@ export function createCallback(payload) {
   return apiRequest(API_PATHS.callbacks, { method: 'POST', body: payload });
 }
 
-/** Updates a callback: action is 'close' (no booking needed) or 'not_reachable' (increments tries). */
+/** Updates a callback: action is 'no_booking'  or 'not_reachable' (increments tries). */
 export function updateCallbackAction(id, action) {
-  return apiRequest(`${API_PATHS.callbacks}/${id}/${action}`, { method: 'POST' });
+  return apiRequest(`${API_PATHS.callbacks}/${id}`, { method: 'PATCH', body: { action } });
 }
 
 /** Lists farmers (searchable by phone or name). */
@@ -22,7 +22,7 @@ export function fetchFarmers(params) {
   return apiRequest(API_PATHS.farmers, { params });
 }
 
-/** Quick-creates a farmer account with default PIN and optional first field (30-second desk flow). */
+/** Quick-creates a farmer account with a one-time PIN and optional first field (30-second desk flow). */
 export function createFarmerQuick(payload) {
   return apiRequest(API_PATHS.farmers, { method: 'POST', body: payload });
 }

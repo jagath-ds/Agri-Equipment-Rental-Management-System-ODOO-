@@ -45,6 +45,18 @@ def type_has_machines(conn, type_id):
     return conn.execute(query, (type_id,)).fetchone() is not None
 
 
+def machine_has_active_work(conn, machine_id):
+    query = """
+        SELECT 1 FROM bookings
+        WHERE (machine_id = %s OR tractor_id = %s) AND status IN ('booked', 'in_progress')
+        UNION ALL
+        SELECT 1 FROM tool_rentals
+        WHERE machine_id = %s AND returned_at IS NULL
+        LIMIT 1
+    """
+    return conn.execute(query, (machine_id, machine_id, machine_id)).fetchone() is not None
+
+
 def list_machines(conn):
     return conn.execute(SELECT_MACHINE + " ORDER BY machines.code").fetchall()
 

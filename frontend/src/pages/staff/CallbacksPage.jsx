@@ -38,7 +38,9 @@ export function CallbacksPage() {
   const createMutation = useMutation({
     mutationFn: createCallback,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['callbacks'] });
+      ['callbacks', 'system-status', 'audit-logs'].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] })
+      );
       setPhone('');
       setNote('');
       pushToast({ variant: 'success', title: t('staff.callbacks.loggedToast') });
@@ -51,10 +53,12 @@ export function CallbacksPage() {
   const actionMutation = useMutation({
     mutationFn: ({ id, action }) => updateCallbackAction(id, action),
     onSuccess: (_, vars) => {
-      queryClient.invalidateQueries({ queryKey: ['callbacks'] });
+      ['callbacks', 'system-status', 'audit-logs'].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] })
+      );
       pushToast({
         variant: 'success',
-        title: vars.action === 'close' ? t('staff.callbacks.closedToast') : t('staff.callbacks.retryToast'),
+        title: vars.action === 'no_booking' ? t('staff.callbacks.closedToast') : t('staff.callbacks.retryToast'),
       });
     },
     onError: (err) => {
@@ -118,7 +122,7 @@ export function CallbacksPage() {
 
       {/* Open / Closed tabs */}
       <div className="flex gap-2">
-        {['open', 'closed'].map((s) => (
+        {['open', 'done'].map((s) => (
           <button
             key={s}
             type="button"
@@ -138,7 +142,9 @@ export function CallbacksPage() {
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12 text-center">
             <PhoneCall className="mb-3 h-10 w-10 text-emerald-600" />
-            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t('staff.callbacks.emptyOpen')}</p>
+            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              {tab === 'open' ? t('staff.callbacks.emptyOpen') : '—'}
+            </p>
           </CardContent>
         </Card>
       ) : (
@@ -151,11 +157,12 @@ export function CallbacksPage() {
                     <span className="font-mono text-base font-bold text-slate-900 dark:text-slate-100">
                       +91 {cb.phone}
                     </span>
-                    {cb.farmer_name && <Badge variant="emerald">{cb.farmer_name}</Badge>}
+                    {cb.farmer_name && <Badge variant="emerald">{(lang === 'hi' && cb.farmer_name_hi) || cb.farmer_name}</Badge>}
                     <Badge variant={cb.tries >= 2 ? 'amber' : 'outline'}>
                       {t('staff.callbacks.tries')}: {cb.tries}
                     </Badge>
-                    <StatusBadge status={cb.status} />
+                    <StatusBadge status={cb.status === 'done' ? 'closed' : cb.status} />
+                    {cb.booking_id != null && <Badge variant="blue">#{cb.booking_id}</Badge>}
                   </div>
                   {cb.note && <p className="text-sm text-slate-600 dark:text-slate-400">{cb.note}</p>}
                   <p className="text-xs text-slate-400">{formatIST(cb.created_at, lang)}</p>
@@ -184,7 +191,7 @@ export function CallbacksPage() {
                         variant="outline"
                         size="sm"
                         disabled={actionMutation.isPending}
-                        onClick={() => actionMutation.mutate({ id: cb.id, action: 'close' })}
+                        onClick={() => actionMutation.mutate({ id: cb.id, action: 'no_booking' })}
                       >
                         <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                         {t('staff.callbacks.noBooking')}

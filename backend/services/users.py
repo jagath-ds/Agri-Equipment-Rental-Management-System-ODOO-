@@ -8,6 +8,7 @@ from queries import master_data as master_data_q
 from queries import users as users_q
 from queries.common import insert_row, update_row
 from services.changes import find_changes
+from services.duty import take_off_duty
 
 HINDI_FIRST_ROLES = ("farmer", "operator")
 
@@ -75,26 +76,59 @@ def create_user(conn, current_user, data):
 
 
 def update_user(conn, current_user, user_id, data):
-    before = get_user(conn, user_id)
-    if user_id == current_user["id"]:
-        if data.is_active is False:
-            raise BadRequest("You cannot deactivate your own account.")
-        if data.role is not None and data.role != before["role"]:
-            raise BadRequest("You cannot change your own role.")
+    def save(before, values):
+        update_row(conn, "users", user_id, values)
+        changes = find_changes(before, users_q.find_user_by_id(conn, user_id))
+        if changes:
+            log_action(conn, current_user, "users", user_id, "update", changes)
 
-    values = to_columns(conn, data)
-    if not values:
-        return before
     try:
         with conn.transaction():
-            update_row(conn, "users", user_id, values)
-            after = users_q.find_user_by_id(conn, user_id)
-            changes = find_changes(before, after)
-            if changes:
-                log_action(conn, current_user, "users", user_id, "update", changes)
+            before = get_user(conn, user_id)
+            if user_id == current_user["id"]:
+                if data.is_active is False:
+                    raise BadRequest("You cannot deactivate your own account.")
+                if data.role is not None and data.role != before["role"]:
+                    raise BadRequest("You cannot change your own role.")
+
+            values = to_columns(conn, data)
+            if not values:
+                return before
+            if stops_working(before, values):
+                take_off_duty(conn, before, lambda: save(before, values), actor=current_user)
+            else:
+                save(before, values)
     except UniqueViolation:
         raise Conflict("This phone number is already registered.")
-    return after
+    return get_user(conn, user_id)
+
+
+def stops_working(before, values):
+    if before["role"] != "operator":
+        return False
+    goes_on_leave = values.get("on_leave") and not before["on_leave"]
+    is_deactivated = values.get("is_active") is False and before["is_active"]
+    changes_role = values.get("role_id", before["role_id"]) != before["role_id"]
+    return bool(goes_on_leave or is_deactivated or changes_role)
+
+
+def list_operators(conn):
+    return [row for row in users_q.list_users(conn, None, "operator") if row["is_active"]]
+
+
+def set_leave(conn, current_user, user_id, on_leave):
+    def save():
+        update_row(conn, "users", user_id, {"on_leave": on_leave})
+        log_action(conn, current_user, "users", user_id, "update", {"on_leave": on_leave})
+
+    with conn.transaction():
+        operator = get_user(conn, user_id)
+        if operator["role"] != "operator":
+            raise NotFound("Operator not found.")
+        result = (
+            take_off_duty(conn, operator, save, actor=current_user) if on_leave else save()
+        )
+    return {**get_user(conn, user_id), **(result or {})}
 
 
 def reset_password(conn, current_user, user_id, password):

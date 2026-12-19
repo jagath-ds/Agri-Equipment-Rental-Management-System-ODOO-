@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { registerApiErrorHandlers, setToken } from '@/api/client';
@@ -12,14 +12,20 @@ export function ApiErrorBridge() {
   const queryClient = useQueryClient();
   const { pushToast } = useToast();
   const { t } = useI18n();
+  const redirectingRef = useRef(false);
 
   useEffect(() => {
     registerApiErrorHandlers({
       onUnauthorized: () => {
+        if (redirectingRef.current) return;
+        redirectingRef.current = true;
         setToken(null);
         queryClient.clear();
         pushToast({ variant: 'warning', title: t('errors.401') });
         navigate('/login', { replace: true });
+        window.setTimeout(() => {
+          redirectingRef.current = false;
+        }, 1000);
       },
       onForbidden: (err) => {
         pushToast({

@@ -14,12 +14,22 @@ const ACTION_FIELD_MAP = {
  * @returns {string}
  */
 export function computeLandingPath(permissions = []) {
-  const readable = new Set(permissions.filter((p) => p.can_read).map((p) => p.module));
-  if (readable.has('reports')) return '/dashboard';
-  if (readable.has('callbacks')) return '/callbacks';
-  if (readable.has('jobs')) return '/jobs';
-  if (readable.has('bookings')) return '/bookings';
-  if (readable.has('notifications')) return '/notifications';
+  const byModule = new Map(permissions.filter((p) => p.can_read).map((p) => [p.module, p]));
+  const hasAll = (mod) => byModule.get(mod)?.scope === 'all';
+  if (hasAll('reports')) return '/dashboard';
+  if (byModule.has('callbacks')) return '/callbacks';
+  if (byModule.has('jobs')) return '/jobs';
+  if (byModule.has('bookings')) return '/bookings';
+  if (byModule.has('notifications')) return '/notifications';
+  if (byModule.has('bills')) return '/bills';
+  if (byModule.has('fields')) return '/fields';
+  if (hasAll('machines')) return '/machines';
+  if (hasAll('tools')) return '/tools';
+  if (byModule.has('diesel')) return '/diesel';
+  if (byModule.has('repairs')) return '/repairs';
+  if (hasAll('users')) return '/admin/users';
+  if (hasAll('permissions')) return '/admin/permissions';
+  if (hasAll('logs')) return '/admin/logs';
   return '/not-found';
 }
 

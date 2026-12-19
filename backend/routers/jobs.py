@@ -1,4 +1,4 @@
-from fastapi import APIRouter, BackgroundTasks, Depends
+from fastapi import APIRouter, BackgroundTasks, Body, Depends
 
 from core.rbac import allow, own_id
 from database import get_db
@@ -33,12 +33,13 @@ def start_job(
 def pause_job(
     booking_id: int,
     data: JobPause,
+    background: BackgroundTasks,
     conn=Depends(get_db),
     access=Depends(allow("jobs", "update")),
 ):
-    return jobs_service.pause_operator_job(
-        conn, access.user, booking_id, data.meter_reading, data.reason
-    )
+    result, messages = jobs_service.pause_operator_job(conn, access.user, booking_id, data)
+    background.add_task(send_all, messages)
+    return result
 
 
 @router.post("/{booking_id}/resume")
@@ -50,6 +51,16 @@ def resume_job(
 ):
     meter = data.meter_reading if data else None
     return jobs_service.resume_operator_job(conn, access.user, booking_id, meter)
+
+
+@router.post("/{booking_id}/photo")
+def add_photo(
+    booking_id: int,
+    photo: bytes = Body(media_type="image/jpeg"),
+    conn=Depends(get_db),
+    access=Depends(allow("jobs", "update")),
+):
+    return jobs_service.add_job_photo(conn, access.user, booking_id, photo)
 
 
 @router.post("/{booking_id}/end")

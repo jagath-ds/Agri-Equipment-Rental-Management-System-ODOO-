@@ -12,6 +12,7 @@ export function FormDialog({
   onSubmit,
   submitLabel,
   submitting = false,
+  submitDisabled = false,
   children,
   maxWidthClass = 'max-w-lg',
 }) {
@@ -66,7 +67,7 @@ export function FormDialog({
             <Button variant="outline" onClick={onClose} disabled={submitting}>
               {t('dialog.cancel')}
             </Button>
-            <Button type="submit" disabled={submitting}>
+            <Button type="submit" disabled={submitting || submitDisabled}>
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
               {submitting ? t('dialog.saving') : submitLabel || t('dialog.save')}
             </Button>

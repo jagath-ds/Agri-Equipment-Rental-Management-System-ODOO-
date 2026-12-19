@@ -21,11 +21,14 @@ def get_bill(bill_id: int, conn=Depends(get_db), access=Depends(allow("bills", "
 
 @router.post("/remind")
 def remind(
-    data: BillReminder,
     background: BackgroundTasks,
+    data: BillReminder | None = None,
     conn=Depends(get_db),
     access=Depends(allow_all("bills", "update")),
 ):
-    messages = bills_service.send_bill_reminder(conn, access.user, data.bill_id)
+    if data is None or data.bill_id is None:
+        messages = bills_service.remind_everyone(conn, access.user)
+    else:
+        messages = bills_service.send_bill_reminder(conn, access.user, data.bill_id)
     background.add_task(send_all, messages)
     return {"ok": True, "count": len(messages)}

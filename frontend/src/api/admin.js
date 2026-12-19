@@ -35,6 +35,14 @@ export function updateUser(id, payload) {
   return apiRequest(`${API_PATHS.users}/${id}`, { method: 'PATCH', body: payload });
 }
 
+/** Resets a user's password or PIN (Admin only). */
+export function resetUserPassword(id, password) {
+  return apiRequest(`${API_PATHS.users}/${id}/reset-password`, {
+    method: 'POST',
+    body: { password },
+  });
+}
+
 /** Fetches the full roles x modules permissions matrix from the DB. */
 export function fetchPermissionsMatrix() {
   return apiRequest(API_PATHS.permissions);

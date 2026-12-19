@@ -13,7 +13,7 @@ export function NotFoundPage() {
     <div className="flex min-h-[75vh] items-center justify-center p-4">
       <NotFoundState
         message={location.state?.message}
-        onBack={() => navigate(-1)}
+        onBack={window.history.length > 1 ? () => navigate(-1) : undefined}
         onHome={() => navigate(getToken() ? landingPath : '/login', { replace: true })}
       />
     </div>

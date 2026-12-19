@@ -3,7 +3,8 @@ import { CalendarClock, ChevronRight, MapPin, Tractor, User } from 'lucide-react
 import { API_PATHS } from '@/api/config';
 import { useApiQuery } from '@/hooks/useApiQuery';
 import { useI18n } from '@/i18n';
-import { formatIST } from '@/lib/format';
+import { machineName, villageName } from '@/lib/names';
+import { formatIST, formatISTTime } from '@/lib/format';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { NetworkErrorState } from '@/components/feedback/ErrorState';
 import { PageSkeleton } from '@/components/feedback/LoadingSkeleton';
@@ -44,16 +45,16 @@ export function DayPlanPage() {
       ) : (
         <div className="space-y-3">
           {jobs.map((job, idx) => (
-            <Card key={job.id} className="overflow-hidden">
+            <Card key={job.booking_id} className="overflow-hidden">
               <CardContent className="space-y-3 p-5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-base font-bold text-slate-900 dark:text-slate-100">
-                      #{idx + 1} • {job.farmer_name}
+                      #{idx + 1} • {(lang === 'hi' && job.farmer_name_hi) || job.farmer_name}
                     </p>
                     <p className="mt-0.5 flex items-center gap-1 text-sm text-slate-600 dark:text-slate-400">
                       <MapPin className="h-4 w-4 shrink-0 text-emerald-600" />
-                      {lang === 'hi' ? job.village_name_hi : job.village_name} — {job.field_name} ({job.acres}{' '}
+                      {villageName(job.village_name, lang)} — {job.field_name} ({job.acres}{' '}
                       {t('operator.dayPlan.acres')})
                     </p>
                   </div>
@@ -63,12 +64,12 @@ export function DayPlanPage() {
                 <div className="flex flex-wrap items-center gap-4 text-sm text-slate-700 dark:text-slate-300">
                   <span className="inline-flex items-center gap-1.5 font-medium">
                     <Tractor className="h-4 w-4 text-emerald-600" />
-                    {lang === 'hi' ? job.machine_type_name_hi : job.machine_type_name} ({job.machine_code}
+                    {machineName(job.machine_type, lang)} ({job.machine_code}
                     {job.tractor_code ? ` + ${job.tractor_code}` : ''})
                   </span>
                   <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
                     <CalendarClock className="h-4 w-4" />
-                    {formatIST(job.start_at, lang)}
+                    {formatIST(job.start_at, lang)} – {formatISTTime(job.end_at, lang)}
                   </span>
                   <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
                     <User className="h-4 w-4" />
@@ -76,8 +77,8 @@ export function DayPlanPage() {
                   </span>
                 </div>
 
-                <Link to={`/jobs/${job.id}`} className="block pt-1">
-                  <Button size="lg" className="w-full justify-between" variant={job.status === 'done' ? 'outline' : 'default'}>
+                <Link to={`/jobs/${job.booking_id}`} className="block pt-1">
+                  <Button size="lg" className="w-full justify-between">
                     <span>{t('operator.dayPlan.openJob')}</span>
                     <ChevronRight className="h-5 w-5" />
                   </Button>

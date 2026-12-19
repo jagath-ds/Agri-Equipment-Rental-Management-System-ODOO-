@@ -33,6 +33,52 @@ def list_notifications(conn: psycopg.Connection, condition: str, values: list) -
         return cur.fetchall()
 
 
+def settle_alerts(
+    conn: psycopg.Connection,
+    booking_id: int,
+    response: str,
+    types: tuple[str, ...] = ("rain", "repair"),
+) -> None:
+    sql = """
+        UPDATE notifications
+        SET response = %s, is_read = TRUE
+        WHERE booking_id = %s AND type = ANY(%s) AND response IS NULL
+    """
+    with conn.cursor() as cur:
+        cur.execute(sql, (response, booking_id, list(types)))
+
+
+def mark_read(conn: psycopg.Connection, notification_id: int, user_id: int) -> dict | None:
+    sql = """
+        UPDATE notifications
+        SET is_read = TRUE
+        WHERE id = %s AND user_id = %s
+        RETURNING id, user_id, booking_id, type, text_hi, text_en, response, is_read, created_at
+    """
+    with conn.cursor() as cur:
+        cur.execute(sql, (notification_id, user_id))
+        return cur.fetchone()
+
+
+def find_message_farmers(
+    conn: psycopg.Connection, farmer_id: int | None, village_id: int | None
+) -> list[dict]:
+    sql = """
+        SELECT users.id, users.phone
+        FROM users
+        JOIN roles ON roles.id = users.role_id
+        WHERE roles.name = 'farmer' AND users.is_active
+          AND (users.id = %s
+               OR users.village_id = %s
+               OR EXISTS (SELECT 1 FROM fields
+                          WHERE fields.farmer_id = users.id AND fields.village_id = %s))
+        ORDER BY users.id
+    """
+    with conn.cursor() as cur:
+        cur.execute(sql, (farmer_id, village_id, village_id))
+        return cur.fetchall()
+
+
 def find_notification(
     conn: psycopg.Connection, notification_id: int, user_id: int
 ) -> dict | None:
@@ -110,6 +156,7 @@ def get_rain_alert_status(
         JOIN users u ON n.user_id = u.id
         JOIN fields f ON b.field_id = f.id
         WHERE n.type = 'rain'
+          AND (n.response IS NOT NULL OR b.status = 'booked')
           AND b.start_at >= %s
           AND b.start_at < %s
         ORDER BY b.id, n.id DESC

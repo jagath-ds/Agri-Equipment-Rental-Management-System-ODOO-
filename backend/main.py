@@ -15,6 +15,7 @@ from routers import (
     bookings,
     callbacks,
     diesel,
+    farmers,
     fields,
     finances,
     jobs,
@@ -81,6 +82,7 @@ app.include_router(permissions.router)
 app.include_router(master_data.router)
 app.include_router(logs.router)
 app.include_router(system.router)
+app.include_router(farmers.router)
 app.include_router(fields.router)
 app.include_router(bookings.router)
 app.include_router(callbacks.router)

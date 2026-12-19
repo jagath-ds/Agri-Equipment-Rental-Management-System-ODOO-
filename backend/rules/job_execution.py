@@ -252,7 +252,7 @@ def end_job(
     acres = _nonnegative(actual_acres, "actual_acres")
     if job.max_actual_acres is not None and acres > job.max_actual_acres:
         raise ValueError("actual_acres cannot exceed the assigned field area")
-    if job.billing_mode == "acreage" and acres == ZERO:
+    if job.billing_mode == "acreage" and acres == ZERO and job.pause_reason != "breakdown":
         raise ValueError("actual_acres must be greater than zero for a job billed by the acre")
     if photo_reference is not None and (not isinstance(photo_reference, str) or not photo_reference.strip()):
         raise ValueError("photo_reference must be a non-empty string when provided")

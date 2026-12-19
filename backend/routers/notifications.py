@@ -10,6 +10,8 @@ from database import get_db
 from queries import bookings as bookings_q
 from queries import notifications as notifications_q
 from schemas.notification import (
+    MessageSend,
+    MessageSent,
     NotificationOut,
     NotificationRespond,
     RainAlertRequest,
@@ -23,12 +25,24 @@ router = APIRouter(prefix="/api", tags=["notifications"])
 
 
 @router.get("/notifications", response_model=list[NotificationOut])
-def list_my_notifications(
+def list_notifications(
+    mine: bool = False,
     access: Access = Depends(allow("notifications", "read")),
     conn: psycopg.Connection = Depends(get_db),
 ):
     condition, values = apply_scope("notifications", access)
+    if mine:
+        condition, values = "notifications.user_id = %s", [access.user["id"]]
     return notifications_q.list_notifications(conn, condition, values)
+
+
+@router.patch("/notifications/{notification_id}/read", response_model=NotificationOut)
+def mark_notification_read(
+    notification_id: int,
+    access: Access = Depends(allow("notifications", "read")),
+    conn: psycopg.Connection = Depends(get_db),
+):
+    return notifications_service.mark_read(conn, access.user, notification_id)
 
 
 @router.patch("/notifications/{notification_id}/respond", response_model=NotificationOut)
@@ -44,6 +58,18 @@ def respond_to_notification(
     )
     background.add_task(send_all, messages)
     return saved
+
+
+@router.post("/messages/send", response_model=MessageSent)
+def send_message(
+    payload: MessageSend,
+    background: BackgroundTasks,
+    access: Access = Depends(allow_all("notifications", "create")),
+    conn: psycopg.Connection = Depends(get_db),
+):
+    messages = notifications_service.send_message(conn, access.user, payload)
+    background.add_task(send_all, messages)
+    return {"sent_count": len(messages)}
 
 
 @router.post("/alerts/rain", response_model=RainAlertResponse)

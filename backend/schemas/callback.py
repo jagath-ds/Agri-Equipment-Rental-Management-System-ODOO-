@@ -19,6 +19,8 @@ class CallbackOut(BaseModel):
     id: int
     phone: str
     farmer_id: int | None = None
+    farmer_name: str | None = None
+    farmer_name_hi: str | None = None
     note: str | None = None
     tries: int
     status: str

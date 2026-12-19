@@ -14,9 +14,13 @@ EMI = {"type": "loan_emi", "title": "EMI", "amount": 100, "due_date": "2026-12-2
 DAY = (datetime.now(IST) + timedelta(days=3)).date()
 FIELD = {"farmer_id": 15, "village_id": 1, "name": "New field", "size": 4, "unit": "bigha"}
 MORNING = {"start_at": f"{DAY}T08:00:00", "end_at": f"{DAY}T10:00:00"}
+LATER = {"start_at": f"{DAY}T11:00:00", "end_at": f"{DAY}T12:00:00"}
 EVENING = {"start_at": f"{DAY}T16:00:00", "end_at": f"{DAY}T18:00:00"}
+CHECK = f"start_at={DAY}T11:00:00&end_at={DAY}T12:15:00"
 BOOKING = {"farmer_id": 15, "field_id": 1, "machine_type_id": 1, **MORNING}
 RAIN = {"village_ids": [1], "date": str(DAY)}
+MESSAGE = {"target_type": "village", "village_id": 1, "type": "custom",
+           "text_hi": "नमस्ते", "text_en": "Hello"}
 BREAKDOWN = {"machine_id": 1, "type": "breakdown", "issue": "Leak"}
 TOOL = {"machine_id": 18, "farmer_id": 15, "days_booked": 2, "condition_out": "Good"}
 
@@ -50,7 +54,18 @@ ENDPOINTS = [
     ("GET", f"/api/bookings/schedule-board?date={DAY}", None, EVERYONE),
     ("POST", "/api/bookings", BOOKING, {"admin", "staff", "farmer"}),
     ("PATCH", "/api/bookings/BOOKED/reschedule", EVENING, {"admin", "staff", "farmer"}),
+    ("PATCH", "/api/bookings/BROKEN/move", None, {"admin", "staff"}),
+    ("GET", f"/api/availability/check?machine_type_id=1&field_id=1&{CHECK}", None, {"admin", "owner", "staff", "farmer"}),
     ("PATCH", "/api/bookings/BOOKED/cancel", None, {"admin", "staff", "farmer"}),
+    ("GET", "/api/bookings/BOOKED", None, EVERYONE),
+    ("GET", "/api/farmers", None, {"admin", "owner", "staff"}),
+    ("POST", "/api/farmers", {"name": "New", "phone": "9999900001", "village_id": 1}, {"admin", "staff"}),
+    ("PATCH", "/api/fields/1", {"village_id": 1, "name": "X", "size": 2}, {"admin", "staff", "farmer"}),
+    ("GET", "/api/users/operators", None, {"admin", "owner", "staff", "operator"}),
+    ("PATCH", "/api/users/10/leave", {"on_leave": True}, {"admin", "staff"}),
+    ("POST", "/api/messages/send", MESSAGE, {"admin", "staff"}),
+    ("POST", "/api/bills/remind", None, {"admin", "staff"}),
+    ("GET", "/api/callbacks?status=done", None, {"admin", "owner", "staff"}),
     ("GET", "/api/callbacks", None, {"admin", "owner", "staff"}),
     ("POST", "/api/callbacks", {"phone": "9826011001"}, {"admin", "staff"}),
     ("GET", "/api/notifications", None, EVERYONE),
@@ -74,7 +89,8 @@ ENDPOINTS = [
     ("POST", "/api/payments", {"bill_id": 6, "amount": 10, "mode": "upi"}, {"admin", "staff"}),
 ]
 
-NOT_YOURS = {("admin", "/api/jobs/21/start"): 404}
+NOT_YOURS = {("admin", "/api/jobs/21/start"): 404,
+             ("operator", f"/api/availability/check?machine_type_id=1&field_id=1&{CHECK}"): 404}
 
 TABLES = {"tools": "tool_rentals", "diesel": "diesel_entries", "jobs": "job_logs"}
 
@@ -94,9 +110,15 @@ def people(seeded):
 def test_every_role_on_every_endpoint(client, seeded, people, capsys):
     farmer = {"Authorization": f"Bearer {create_token(people['farmer'])}"}
     booked = client.post("/api/bookings", headers=farmer, json=BOOKING).json()["id"]
+    broken = client.post("/api/bookings", headers=farmer, json={**BOOKING, **LATER}).json()
+    seeded.execute("UPDATE users SET on_leave = TRUE WHERE phone = '9826000006'")
+    seeded.execute(
+        "UPDATE bookings SET operator_id = (SELECT id FROM users WHERE phone = '9826000006') "
+        "WHERE id = %s", [broken["id"]],
+    )
     lines, mistakes = [], []
     for method, path, body, allowed in ENDPOINTS:
-        path = path.replace("BOOKED", str(booked))
+        path = path.replace("BOOKED", str(booked)).replace("BROKEN", str(broken["id"]))
         cells = []
         for role in seed_data.ROLES:
             headers = {"Authorization": f"Bearer {create_token(people[role])}"}

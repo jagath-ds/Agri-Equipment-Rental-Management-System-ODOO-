@@ -6,6 +6,7 @@ import { checkinTool, checkoutTool } from '@/api/staff';
 import { useApiQuery } from '@/hooks/useApiQuery';
 import { useToast } from '@/hooks/useToast';
 import { useI18n } from '@/i18n';
+import { machineName } from '@/lib/names';
 import { formatINR, formatISTDate } from '@/lib/format';
 import { ActionGuard } from '@/components/shared/ActionGuard';
 import { FormDialog } from '@/components/shared/FormDialog';
@@ -25,13 +26,16 @@ export function ToolsCounterPage() {
 
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [machineId, setMachineId] = useState('');
-  const [farmerId, setFarmerId] = useState('101');
+  const [farmerId, setFarmerId] = useState('');
   const [daysBooked, setDaysBooked] = useState('2');
   const [conditionOut, setConditionOut] = useState('Good working condition');
 
   const [checkinTarget, setCheckinTarget] = useState(null);
   const [conditionIn, setConditionIn] = useState('');
   const [damageFee, setDamageFee] = useState('0');
+  const [lateDays, setLateDays] = useState('0');
+  const [lateReason, setLateReason] = useState('');
+  const [clearedForRental, setClearedForRental] = useState(true);
   const [lastSettlement, setLastSettlement] = useState(null);
 
   const { data, isLoading, isError, error, refetch } = useApiQuery({
@@ -43,10 +47,14 @@ export function ToolsCounterPage() {
   const checkoutMutation = useMutation({
     mutationFn: checkoutTool,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tools'] });
-      queryClient.invalidateQueries({ queryKey: ['machines'] });
+      ['tools', 'machines', 'owner-report', 'audit-logs'].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] })
+      );
       pushToast({ variant: 'success', title: t('staff.tools.checkedOut') });
       setCheckoutOpen(false);
+      setFarmerId('');
+      setDaysBooked('2');
+      setConditionOut('Good working condition');
     },
     onError: (err) => {
       if (err.status !== 403) pushToast({ variant: 'error', title: err.message });
@@ -56,14 +64,17 @@ export function ToolsCounterPage() {
   const checkinMutation = useMutation({
     mutationFn: ({ id, payload }) => checkinTool(id, payload),
     onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ['tools'] });
-      queryClient.invalidateQueries({ queryKey: ['machines'] });
-      queryClient.invalidateQueries({ queryKey: ['bills'] });
-      setLastSettlement(res.settlement);
+      ['tools', 'machines', 'bills', 'owner-report', 'village-dues', 'audit-logs'].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] })
+      );
+      setLastSettlement({ ...res.settlement, machine_status: res.machine_status });
       pushToast({ variant: 'success', title: t('staff.tools.checkedIn') });
       setCheckinTarget(null);
       setConditionIn('');
       setDamageFee('0');
+      setLateDays('0');
+      setLateReason('');
+      setClearedForRental(true);
     },
     onError: (err) => {
       if (err.status !== 403) pushToast({ variant: 'error', title: err.message });
@@ -73,6 +84,7 @@ export function ToolsCounterPage() {
   if (isLoading) return <PageSkeleton />;
   if (isError) return <NetworkErrorState message={error?.message} onRetry={() => refetch()} />;
 
+  const lateChanged = Boolean(checkinTarget) && Number(lateDays) !== checkinTarget.late_days;
   const tools = data?.tools || [];
   const rentals = data?.rentals || [];
   const availableTools = tools.filter((tool) => tool.status === 'available');
@@ -91,6 +103,9 @@ export function ToolsCounterPage() {
           <Button
             onClick={() => {
               setMachineId(String(availableTools[0]?.id || ''));
+              setFarmerId('');
+              setDaysBooked('2');
+              setConditionOut('Good working condition');
               setCheckoutOpen(true);
             }}
             disabled={availableTools.length === 0}
@@ -109,27 +124,47 @@ export function ToolsCounterPage() {
               {t('staff.tools.settlementTitle')}
             </CardTitle>
           </CardHeader>
-          <CardContent className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-5">
+          <CardContent className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-6">
             <div><p className="text-slate-500">Rent</p><p className="font-bold">{formatINR(lastSettlement.rent)}</p></div>
-            <div><p className="text-slate-500">Late Fee</p><p className="font-bold text-red-700">{formatINR(lastSettlement.late_fee)}</p></div>
+            <div><p className="text-slate-500">Late Fee ({lastSettlement.late_days}d)</p><p className="font-bold text-red-700">{formatINR(lastSettlement.late_fee)}</p></div>
             <div><p className="text-slate-500">Damage</p><p className="font-bold text-red-700">{formatINR(lastSettlement.damage_fee)}</p></div>
+            <div><p className="text-slate-500">{t('staff.tools.deposit')}</p><p className="font-bold">{formatINR(lastSettlement.deposit_applied)} / {formatINR(lastSettlement.deposit)}</p></div>
             <div><p className="text-slate-500">{t('staff.tools.refund')}</p><p className="font-bold text-emerald-700">{formatINR(lastSettlement.refund)}</p></div>
             <div><p className="text-slate-500">{t('staff.tools.extraKhata')}</p><p className="font-bold text-red-700">{formatINR(lastSettlement.extra_to_khata)}</p></div>
           </CardContent>
         </Card>
       )}
 
+      {/* Tool inventory overview */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+        {tools.map((tool) => (
+          <Card key={tool.id}>
+            <CardContent className="space-y-1 p-3">
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-mono text-sm font-bold">{tool.code}</span>
+                <StatusBadge status={tool.status} />
+              </div>
+              <p className="text-xs text-slate-500">
+                {machineName(tool.type_name, lang)} • {formatINR(tool.rate)}/d
+              </p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
       {/* Rentals list */}
       <div className="space-y-3">
-        {rentals.map((r) => (
-          <Card key={r.id}>
+        {rentals.length === 0 ? (
+          <Card><CardContent className="py-8 text-center text-sm text-slate-500">—</CardContent></Card>
+        ) : (
+        rentals.map((r) => (
+          <Card key={r.rental_id}>
             <CardContent className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono font-bold text-slate-900 dark:text-slate-100">{r.tool_code}</span>
-                  <span className="text-sm font-medium">{r.tool_name}</span>
-                  <StatusBadge status={r.status} />
-                  {r.late_days > 0 && r.status === 'open' && (
+                  <span className="text-sm font-medium">{machineName(r.tool_name, lang)}</span>
+                  {r.late_days > 0 && (
                     <Badge variant="red">{t('staff.tools.lateDays')}: {r.late_days}</Badge>
                   )}
                 </div>
@@ -141,21 +176,25 @@ export function ToolsCounterPage() {
                 </p>
               </div>
 
-              {r.status === 'open' ? (
-                <ActionGuard module="tools" action="update">
-                  <Button size="sm" onClick={() => setCheckinTarget(r)}>
-                    {t('staff.tools.checkin')}
-                  </Button>
-                </ActionGuard>
-              ) : (
-                <div className="text-right text-xs text-slate-500">
-                  <p>{t('staff.tools.refund')}: <strong>{formatINR(r.refund)}</strong></p>
-                  {r.condition_in && <p>{r.condition_in}</p>}
-                </div>
-              )}
+              <ActionGuard module="tools" action="update" requireAllScope>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setCheckinTarget(r);
+                    setConditionIn('');
+                    setDamageFee('0');
+                    setLateDays(String(r.late_days));
+                    setLateReason('');
+                    setClearedForRental(true);
+                  }}
+                >
+                  {t('staff.tools.checkin')}
+                </Button>
+              </ActionGuard>
             </CardContent>
           </Card>
-        ))}
+        ))
+        )}
       </div>
 
       {/* Checkout Dialog */}
@@ -182,7 +221,7 @@ export function ToolsCounterPage() {
           >
             {availableTools.map((tool) => (
               <option key={tool.id} value={tool.id}>
-                {tool.code} — {tool.type_name}
+                {tool.code} — {machineName(tool.type_name, lang)}
               </option>
             ))}
           </select>
@@ -192,8 +231,10 @@ export function ToolsCounterPage() {
           <select
             value={farmerId}
             onChange={(e) => setFarmerId(e.target.value)}
+            required
             className="focus-ring h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
           >
+            <option value="">{t('book.chooseFarmer')}</option>
             {farmers.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.name} (+91 {f.phone})
@@ -215,17 +256,30 @@ export function ToolsCounterPage() {
       <FormDialog
         open={Boolean(checkinTarget)}
         title={`${t('staff.tools.checkin')} — ${checkinTarget?.tool_code}`}
-        onClose={() => setCheckinTarget(null)}
+        onClose={() => {
+          setCheckinTarget(null);
+          setConditionIn('');
+          setDamageFee('0');
+          setLateDays('0');
+          setLateReason('');
+          setClearedForRental(true);
+        }}
         submitting={checkinMutation.isPending}
+        submitDisabled={lateChanged && !lateReason.trim()}
         onSubmit={() =>
           checkinMutation.mutate({
-            id: checkinTarget.id,
-            payload: { condition_in: conditionIn, damage_fee: Number(damageFee || 0) },
+            id: checkinTarget.rental_id,
+            payload: {
+              condition_in: conditionIn.trim(),
+              damage_fee: Number(damageFee || 0),
+              cleared_for_rental: clearedForRental,
+              ...(lateChanged ? { assessed_late_days: Number(lateDays), late_days_reason: lateReason.trim() } : {}),
+            },
           })
         }
       >
         <p className="text-xs text-slate-500">
-          {checkinTarget?.farmer_name} • {t('staff.tools.lateDays')}: <strong>{checkinTarget?.late_days || 0}</strong> • Deposit: {formatINR(checkinTarget?.deposit || 1000)}
+          {checkinTarget?.farmer_name} • {t('staff.tools.lateDays')}: <strong>{checkinTarget?.late_days || 0}</strong> • Deposit: {formatINR(checkinTarget?.deposit ?? 1000)}
         </p>
         <div>
           <label className="mb-1 block text-xs font-medium">{t('staff.tools.conditionIn')}</label>
@@ -233,8 +287,29 @@ export function ToolsCounterPage() {
         </div>
         <div>
           <label className="mb-1 block text-xs font-medium">{t('staff.tools.damageFee')}</label>
-          <Input type="number" min="0" value={damageFee} onChange={(e) => setDamageFee(e.target.value)} />
+          <Input type="number" min="0" step="0.01" value={damageFee} onChange={(e) => setDamageFee(e.target.value)} />
         </div>
+        <label className="flex items-center gap-2 text-xs font-medium">
+          <input
+            type="checkbox"
+            checked={clearedForRental}
+            onChange={(e) => setClearedForRental(e.target.checked)}
+            className="accent-emerald-600"
+          />
+          <span>Ready for next rental</span>
+        </label>
+        {checkinTarget?.late_days > 0 && (
+          <div>
+            <label className="mb-1 block text-xs font-medium">{t('staff.tools.lateDays')}</label>
+            <Input type="number" min="0" value={lateDays} onChange={(e) => setLateDays(e.target.value)} required />
+          </div>
+        )}
+        {lateChanged && (
+          <div>
+            <label className="mb-1 block text-xs font-medium">{t('staff.tools.lateReason')}</label>
+            <Input value={lateReason} onChange={(e) => setLateReason(e.target.value)} required />
+          </div>
+        )}
       </FormDialog>
     </div>
   );

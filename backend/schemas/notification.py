@@ -1,7 +1,9 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+from schemas.common import MessageText
 
 
 class NotificationRespond(BaseModel):
@@ -20,6 +22,26 @@ class NotificationOut(BaseModel):
     created_at: datetime | None = None
 
     model_config = {"from_attributes": True}
+
+
+class MessageSend(BaseModel):
+    target_type: Literal["farmer", "village", "booking"]
+    farmer_id: int | None = None
+    village_id: int | None = None
+    booking_id: int | None = None
+    type: Literal["confirm", "conflict", "rain", "repair", "reminder", "custom"]
+    text_hi: MessageText
+    text_en: MessageText
+
+    @model_validator(mode="after")
+    def target_is_given(self):
+        if getattr(self, f"{self.target_type}_id") is None:
+            raise ValueError(f"Choose a {self.target_type}")
+        return self
+
+
+class MessageSent(BaseModel):
+    sent_count: int
 
 
 class RainAlertRequest(BaseModel):

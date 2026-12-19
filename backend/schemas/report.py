@@ -40,6 +40,7 @@ class ProfitLoss(BaseModel):
     operator_pay: Number
     emis_paid: Number
     interest_paid: Number
+    subsidies_received: Number = 0
     total_cost: Number
     profit: Number
     true_profit: Number

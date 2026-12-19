@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, Plus } from 'lucide-react';
 import { API_PATHS } from '@/api/config';
 import { createFarmerQuick } from '@/api/staff';
 import { useApiQuery } from '@/hooks/useApiQuery';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/hooks/useToast';
 import { useI18n } from '@/i18n';
+import { villageName } from '@/lib/names';
 import { ActionGuard } from '@/components/shared/ActionGuard';
 import { DataTable } from '@/components/shared/DataTable';
 import { FormDialog } from '@/components/shared/FormDialog';
@@ -19,10 +21,10 @@ import { Input } from '@/components/ui/Input';
 const EMPTY_FORM = {
   name: '',
   phone: '',
-  village_id: '1',
+  village_id: '',
   field_name: '',
-  input_unit: 'bigha',
-  input_value: '',
+  unit: 'bigha',
+  size: '',
 };
 
 // Staff Farmers directory with phone search, 30-second quick-create, and one-click Book Now.
@@ -31,9 +33,14 @@ export function FarmersPage() {
   const { pushToast } = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { can, isAllScope } = usePermissions();
+  const canBookForFarmer = can('bookings', 'create') && isAllScope('bookings');
 
-  const [open, setOpen] = useState(false);
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [searchParams] = useSearchParams();
+  const callbackId = searchParams.get('callback_id');
+  const [open, setOpen] = useState(searchParams.get('new') === '1');
+  const [form, setForm] = useState({ ...EMPTY_FORM, phone: searchParams.get('phone') || '' });
+  const [created, setCreated] = useState(null);
 
   const { data: farmers = [], isLoading, isError, error, refetch } = useApiQuery({
     queryKey: ['farmers'],
@@ -47,12 +54,14 @@ export function FarmersPage() {
 
   const createMutation = useMutation({
     mutationFn: createFarmerQuick,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['farmers'] });
-      queryClient.invalidateQueries({ queryKey: ['fields'] });
+    onSuccess: (farmer) => {
+      ['farmers', 'fields', 'admin-users', 'audit-logs'].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] })
+      );
       pushToast({ variant: 'success', title: t('staff.farmers.createdToast') });
       setOpen(false);
       setForm(EMPTY_FORM);
+      setCreated(farmer);
     },
     onError: (err) => {
       if (err.status !== 403) pushToast({ variant: 'error', title: err.message });
@@ -60,13 +69,17 @@ export function FarmersPage() {
   });
 
   const handleSubmit = () => {
+    const hasName = Boolean(form.field_name.trim());
+    const hasSize = Boolean(form.size) && Number(form.size) > 0;
+    if (hasName !== hasSize) {
+      pushToast({ variant: 'error', title: t('staff.farmers.firstField') });
+      return;
+    }
     createMutation.mutate({
       name: form.name.trim(),
       phone: form.phone,
       village_id: Number(form.village_id),
-      field_name: form.field_name.trim(),
-      input_unit: form.input_unit,
-      input_value: Number(form.input_value || 0),
+      ...(hasName ? { field_name: form.field_name.trim(), size: Number(form.size), unit: form.unit } : {}),
     });
   };
 
@@ -76,7 +89,7 @@ export function FarmersPage() {
   const columns = [
     { key: 'name', header: t('staff.farmers.name'), render: (r) => (lang === 'hi' ? r.name_hi || r.name : r.name) },
     { key: 'phone', header: t('staff.farmers.phone'), render: (r) => <span className="font-mono">+91 {r.phone}</span> },
-    { key: 'village_name', header: t('staff.farmers.village'), render: (r) => (lang === 'hi' ? r.village_name_hi : r.village_name) },
+    { key: 'village_name', header: t('staff.farmers.village'), render: (r) => (villageName(r.village_name, lang)) },
     {
       key: 'group_discount_pct',
       header: lang === 'hi' ? 'समूह छूट' : 'Group Disc.',
@@ -106,7 +119,7 @@ export function FarmersPage() {
         rows={farmers}
         searchableKeys={['name', 'name_hi', 'phone', 'village_name']}
         renderActions={(row) => (
-          <ActionGuard module="bookings" action="create">
+          <ActionGuard module="bookings" action="create" requireAllScope>
             <Button
               variant="outline"
               size="sm"
@@ -118,6 +131,24 @@ export function FarmersPage() {
           </ActionGuard>
         )}
       />
+
+      <FormDialog
+        open={Boolean(created)}
+        title={t('staff.farmers.pinTitle', { name: created?.name })}
+        description={t('staff.farmers.pinHint')}
+        submitLabel={canBookForFarmer ? t('staff.farmers.bookFor') : t('errors.dismiss')}
+        onClose={() => setCreated(null)}
+        onSubmit={() => {
+          if (canBookForFarmer) {
+            navigate(`/bookings/new?farmer_id=${created.id}${callbackId ? `&callback_id=${callbackId}` : ''}`);
+          } else {
+            setCreated(null);
+          }
+        }}
+      >
+        <p className="text-center font-mono text-3xl font-bold tracking-[0.3em]">{created?.pin}</p>
+        <p className="text-center text-sm text-slate-500">+91 {created?.phone}</p>
+      </FormDialog>
 
       <FormDialog
         open={open}
@@ -144,6 +175,8 @@ export function FarmersPage() {
             </label>
             <Input
               type="tel"
+              inputMode="numeric"
+              minLength={10}
               maxLength={10}
               value={form.phone}
               onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value.replace(/\D/g, '') }))}
@@ -159,11 +192,13 @@ export function FarmersPage() {
           <select
             value={form.village_id}
             onChange={(e) => setForm((f) => ({ ...f, village_id: e.target.value }))}
+            required
             className="focus-ring h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
           >
+            <option value="">—</option>
             {villages.map((v) => (
               <option key={v.id} value={v.id}>
-                {lang === 'hi' ? v.name_hi || v.name : v.name}
+                {villageName(v.name, lang)}
               </option>
             ))}
           </select>
@@ -185,8 +220,8 @@ export function FarmersPage() {
               {t('staff.farmers.areaUnit')}
             </label>
             <select
-              value={form.input_unit}
-              onChange={(e) => setForm((f) => ({ ...f, input_unit: e.target.value }))}
+              value={form.unit}
+              onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))}
               className="focus-ring h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
             >
               <option value="bigha">{t('fields.bigha')}</option>
@@ -199,10 +234,10 @@ export function FarmersPage() {
             </label>
             <Input
               type="number"
-              step="0.1"
+              step="0.01"
               min="0"
-              value={form.input_value}
-              onChange={(e) => setForm((f) => ({ ...f, input_value: e.target.value }))}
+              value={form.size}
+              onChange={(e) => setForm((f) => ({ ...f, size: e.target.value }))}
             />
           </div>
         </div>

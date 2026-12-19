@@ -17,6 +17,8 @@ def check_rules(conn, finance):
     finished = FINISHED_STATUS[finance["type"]]
     if finance["status"] not in ("pending", finished):
         raise BadRequest(f"The status must be pending or {finished}.")
+    if finance["type"] == "subsidy" and finance["interest_part"] not in (None, 0):
+        raise BadRequest("A subsidy does not have an interest part.")
     if finance["interest_part"] is not None and finance["interest_part"] > finance["amount"]:
         raise BadRequest("The interest cannot be more than the full amount.")
     if finance["machine_id"] is not None:
@@ -35,9 +37,10 @@ def create_finance(conn, user, values):
 
 
 def update_finance(conn, user, finance_id, values):
-    before = crud.get_row(conn, "finances", finance_id)
-    after = {**before, **values}
-    check_rules(conn, after)
-    if after["status"] != before["status"]:
-        values["paid_at"] = paid_time(after["status"])
-    return crud.update(conn, user, "finances", finance_id, values)
+    with conn.transaction():
+        before = crud.get_row(conn, "finances", finance_id)
+        after = {**before, **values}
+        check_rules(conn, after)
+        if after["status"] != before["status"]:
+            values["paid_at"] = paid_time(after["status"])
+        return crud.update(conn, user, "finances", finance_id, values)

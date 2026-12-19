@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Languages, Loader2, Moon, ShieldCheck, Sprout, Sun, Tractor, UserCheck } from 'lucide-react';
-import { fetchDevUsers, fetchMe, loginWithPhonePassword } from '@/api/auth';
-import { setToken, USE_MOCK } from '@/api/client';
+import { fetchMe, loginWithPhonePassword } from '@/api/auth';
+import { setToken } from '@/api/client';
+import { DEMO_USERS } from '@/api/demoUsers';
+import { villageName } from '@/lib/names';
 import { ME_QUERY_KEY } from '@/hooks/useMe';
 import { computeLandingPath } from '@/hooks/usePermissions';
 import { useTheme } from '@/hooks/useTheme';
@@ -38,24 +40,24 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [formError, setFormError] = useState('');
 
-  const { data: devUsers = [] } = useQuery({
-    queryKey: ['dev-users'],
-    queryFn: fetchDevUsers,
-    enabled: SHOW_DEV_PICKER,
-    staleTime: Infinity,
-    retry: false,
-  });
-
   const loginMutation = useMutation({
     mutationFn: loginWithPhonePassword,
     onSuccess: async (res) => {
       setFormError('');
+      queryClient.clear();
       setToken(res.access_token);
-      const me = await queryClient.fetchQuery({ queryKey: ME_QUERY_KEY, queryFn: fetchMe });
-      if (me?.user?.preferred_lang) {
-        setLang(me.user.preferred_lang);
+      try {
+        const me = await queryClient.fetchQuery({ queryKey: ME_QUERY_KEY, queryFn: fetchMe });
+        if (me?.user?.preferred_lang) {
+          setLang(me.user.preferred_lang);
+        }
+        navigate(computeLandingPath(me?.permissions), { replace: true });
+      } catch (err) {
+        setToken(null);
+        const message = err?.message || t('errors.networkDesc');
+        setFormError(message);
+        pushToast({ variant: 'error', title: message });
       }
-      navigate(computeLandingPath(me?.permissions), { replace: true });
     },
     onError: (err) => {
       setFormError(err.message);
@@ -89,14 +91,16 @@ export function LoginPage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant={USE_MOCK ? 'amber' : 'emerald'}>
-            {USE_MOCK ? t('app.mockBadge') : t('app.liveBadge')}
-          </Badge>
           <Button variant="outline" size="sm" onClick={toggleLang}>
             <Languages className="h-4 w-4" />
             {t('app.switchLang')}
           </Button>
-          <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label="Toggle theme">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? t('app.lightMode') : t('app.darkMode')}
+          >
             {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </Button>
         </div>
@@ -188,7 +192,7 @@ export function LoginPage() {
             </CardContent>
           </Card>
 
-          {SHOW_DEV_PICKER && devUsers.length > 0 && (
+          {SHOW_DEV_PICKER && (
             <Card>
               <CardHeader className="pb-2">
                 <div className="flex items-center justify-between gap-2">
@@ -202,7 +206,7 @@ export function LoginPage() {
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {devUsers.map((user) => (
+                  {DEMO_USERS.map((user) => (
                     <button
                       key={user.id}
                       type="button"
@@ -215,7 +219,7 @@ export function LoginPage() {
                           {lang === 'hi' ? user.name_hi : user.name}
                         </p>
                         <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                          {user.village} • +91 {user.phone}
+                          {villageName(user.village, lang)} • +91 {user.phone}
                         </p>
                       </div>
                       <Badge variant={user.role === 'farmer' ? 'emerald' : 'outline'} className="shrink-0 capitalize">

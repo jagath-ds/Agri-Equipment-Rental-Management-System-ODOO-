@@ -1,15 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CalendarClock, CheckCircle2, Loader2, Tractor, User } from 'lucide-react';
+import { ArrowLeft, CalendarClock, Loader2 } from 'lucide-react';
 import { API_PATHS } from '@/api/config';
 import { createBooking } from '@/api/farmer';
 import { useApiQuery } from '@/hooks/useApiQuery';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useTimeCheck } from '@/hooks/useTimeCheck';
 import { useToast } from '@/hooks/useToast';
 import { useI18n } from '@/i18n';
-import { formatINR, formatIST } from '@/lib/format';
+import { machineName, machineSlug, unitName, villageName } from '@/lib/names';
+import { formatINR, istDay } from '@/lib/format';
 import { ConflictBanner, NetworkErrorState } from '@/components/feedback/ErrorState';
+import { TimeChooser } from '@/components/shared/TimeChooser';
 import { PageSkeleton } from '@/components/feedback/LoadingSkeleton';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -22,6 +25,7 @@ const CROPS = [
   { value: 'Gram', label_hi: 'चना (Gram)' },
   { value: 'Potato', label_hi: 'आलू (Potato)' },
   { value: 'Garlic', label_hi: 'लहसुन (Garlic)' },
+  { value: 'Onion', label_hi: 'प्याज (Onion)' },
   { value: 'Maize', label_hi: 'मक्का (Maize)' },
 ];
 
@@ -32,7 +36,7 @@ export function BookMachinePage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
-  const { isAllScope } = usePermissions();
+  const { can, isAllScope } = usePermissions();
   const allScope = isAllScope('bookings');
 
   const initialMachineParam = searchParams.get('type') || '';
@@ -44,14 +48,13 @@ export function BookMachinePage() {
   const [machineTypeId, setMachineTypeId] = useState('');
   const [fieldId, setFieldId] = useState('');
   const [crop, setCrop] = useState('Wheat');
-  const [date, setDate] = useState('2026-12-20');
-  const [selectedSlot, setSelectedSlot] = useState(null);
+  const [when, setWhen] = useState({ date: istDay(), start: '', end: '' });
   const [conflictError, setConflictError] = useState(null);
 
   const { data: farmers = [] } = useApiQuery({
     queryKey: ['farmers'],
     path: API_PATHS.farmers,
-    enabled: allScope,
+    enabled: allScope && can('farmers', 'read') && isAllScope('farmers'),
   });
 
   useEffect(() => {
@@ -59,15 +62,14 @@ export function BookMachinePage() {
     if (phoneParam) {
       const match = farmers.find((f) => f.phone === phoneParam);
       if (match) setSelectedFarmerId(String(match.id));
-    } else if (!selectedFarmerId) {
-      setSelectedFarmerId(String(farmers[0].id));
     }
   }, [allScope, farmers, phoneParam, selectedFarmerId]);
 
-  const { data: machineTypes = [], isLoading: mtLoading, isError: mtError, error: mtErr, refetch: refetchMt } =
+  const { data: allTypes = [], isLoading: mtLoading, isError: mtError, error: mtErr, refetch: refetchMt } =
     useApiQuery({ queryKey: ['machine-types'], path: API_PATHS.machineTypes, staleTime: 5 * 60 * 1000 });
 
-  const { data: fields = [], isLoading: fieldsLoading } = useApiQuery({
+  const machineTypes = useMemo(() => allTypes.filter((m) => !m.is_small_tool), [allTypes]);
+  const { data: allFields = [], isLoading: fieldsLoading } = useApiQuery({
     queryKey: ['fields'],
     path: API_PATHS.fields,
   });
@@ -75,31 +77,31 @@ export function BookMachinePage() {
   useEffect(() => {
     if (machineTypes.length && !machineTypeId) {
       const match = initialMachineParam
-        ? machineTypes.find((m) => m.code === initialMachineParam)
+        ? machineTypes.find((m) => machineSlug(m.name) === initialMachineParam)
         : null;
       setMachineTypeId(String(match?.id || machineTypes[0].id));
     }
   }, [machineTypes, machineTypeId, initialMachineParam]);
 
+  const fields = useMemo(
+    () => (allScope ? allFields.filter((f) => String(f.farmer_id) === selectedFarmerId) : allFields),
+    [allFields, allScope, selectedFarmerId]
+  );
+
   useEffect(() => {
-    if (fields.length && !fieldId) {
-      setFieldId(String(fields[0].id));
+    if (!fields.some((f) => String(f.id) === fieldId)) {
+      setFieldId(fields.length ? String(fields[0].id) : '');
     }
   }, [fields, fieldId]);
 
-  const slotsEnabled = Boolean(machineTypeId && fieldId && date);
-  const { data: slots = [], isLoading: slotsLoading } = useApiQuery({
-    queryKey: ['slots', machineTypeId, fieldId, date],
-    path: API_PATHS.slots,
-    params: { machine_type_id: machineTypeId, field_id: fieldId, date },
-    enabled: slotsEnabled,
-  });
+  const time = useTimeCheck({ machineTypeId, fieldId, value: when });
 
   const bookMutation = useMutation({
     mutationFn: createBooking,
     onSuccess: (booking) => {
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      queryClient.invalidateQueries({ queryKey: ['availability'] });
       if (callbackIdParam) {
         queryClient.invalidateQueries({ queryKey: ['callbacks'] });
       }
@@ -112,6 +114,7 @@ export function BookMachinePage() {
       navigate('/bookings', { replace: true });
     },
     onError: (err) => {
+      queryClient.invalidateQueries({ queryKey: ['availability'] });
       if (err.status === 409) {
         setConflictError(err);
       } else if (err.status !== 403) {
@@ -120,8 +123,13 @@ export function BookMachinePage() {
     },
   });
 
+  const changeTime = (next) => {
+    setWhen(next);
+    setConflictError(null);
+  };
+
   const handleConfirm = () => {
-    if (!selectedSlot) return;
+    if (!time.isFree) return;
     setConflictError(null);
     bookMutation.mutate({
       ...(allScope && selectedFarmerId ? { farmer_id: Number(selectedFarmerId) } : {}),
@@ -129,13 +137,8 @@ export function BookMachinePage() {
       machine_type_id: Number(machineTypeId),
       field_id: Number(fieldId),
       crop,
-      start_at: selectedSlot.start_at,
-      end_at: selectedSlot.end_at,
-      machine_code: selectedSlot.machine_code,
-      tractor_code: selectedSlot.tractor_code,
-      operator_name: selectedSlot.operator_name,
-      operator_name_hi: selectedSlot.operator_name_hi,
-      simulate_conflict: Boolean(selectedSlot.simulate_conflict),
+      start_at: time.startAt,
+      end_at: time.endAt,
     });
   };
 
@@ -162,10 +165,13 @@ export function BookMachinePage() {
         <ConflictBanner
           error={conflictError}
           onDismiss={() => setConflictError(null)}
-          onSelectSlot={(slot) => {
-            setSelectedSlot({ ...slot, simulate_conflict: false });
-            setConflictError(null);
-          }}
+          onSelectSlot={(slot) =>
+            changeTime({
+              date: slot.start_at.slice(0, 10),
+              start: slot.start_at.slice(11, 16),
+              end: slot.end_at.slice(11, 16),
+            })
+          }
         />
       )}
 
@@ -182,14 +188,15 @@ export function BookMachinePage() {
                 onChange={(e) => setSelectedFarmerId(e.target.value)}
                 className="focus-ring h-11 w-full rounded-xl border border-emerald-300 bg-white px-3 text-sm text-slate-900 dark:border-emerald-800 dark:bg-slate-900 dark:text-slate-100"
               >
+                <option value="">{t('book.chooseFarmer')}</option>
                 {farmers.map((f) => (
                   <option key={f.id} value={f.id}>
-                    {lang === 'hi' ? f.name_hi || f.name : f.name} — {f.phone} ({f.village_name})
+                    {lang === 'hi' ? f.name_hi || f.name : f.name} — {f.phone} ({villageName(f.village_name, lang)})
                   </option>
                 ))}
               </select>
             </div>
-            <Link to="/farmers">
+            <Link to={`/farmers?new=1&phone=${phoneParam}&callback_id=${callbackIdParam}`}>
               <Button variant="outline" size="md">
                 {lang === 'hi' ? 'नया किसान जोड़ें' : '+ Quick New Farmer'}
               </Button>
@@ -212,7 +219,6 @@ export function BookMachinePage() {
                 type="button"
                 onClick={() => {
                   setMachineTypeId(String(mt.id));
-                  setSelectedSlot(null);
                   setConflictError(null);
                 }}
                 className={`flex min-h-16 cursor-pointer items-center justify-between gap-2 rounded-xl border p-3.5 text-left transition ${
@@ -223,14 +229,14 @@ export function BookMachinePage() {
               >
                 <div className="min-w-0">
                   <p className="font-semibold text-slate-900 dark:text-slate-100">
-                    {lang === 'hi' ? mt.name_hi : mt.name}
+                    {machineName(mt.name, lang)}
                   </p>
                   {mt.needs_tractor && (
                     <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{t('book.needsTractor')}</p>
                   )}
                 </div>
                 <Badge variant={active ? 'emerald' : 'outline'}>
-                  {formatINR(mt.rate)} / {mt.unit}
+                  {formatINR(mt.rate)} / {unitName(mt.unit, lang)}
                 </Badge>
               </button>
             );
@@ -248,7 +254,11 @@ export function BookMachinePage() {
             <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
               {t('book.selectField')}
             </label>
-            {fields.length === 0 ? (
+            {allScope && !selectedFarmerId ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                {t('book.chooseFarmer')}
+              </div>
+            ) : fields.length === 0 ? (
               <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
                 {t('book.noFieldsHint')}{' '}
                 <Link to="/fields" className="font-semibold underline">
@@ -260,7 +270,7 @@ export function BookMachinePage() {
                 value={fieldId}
                 onChange={(e) => {
                   setFieldId(e.target.value);
-                  setSelectedSlot(null);
+                  setConflictError(null);
                 }}
                 className="focus-ring h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
               >
@@ -297,12 +307,9 @@ export function BookMachinePage() {
             <Input
               className="h-12 rounded-xl"
               type="date"
-              value={date}
-              onChange={(e) => {
-                setDate(e.target.value);
-                setSelectedSlot(null);
-                setConflictError(null);
-              }}
+              min={istDay()}
+              value={when.date}
+              onChange={(e) => changeTime({ ...when, date: e.target.value })}
             />
           </div>
         </CardContent>
@@ -317,65 +324,17 @@ export function BookMachinePage() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          {!slotsEnabled ? (
-            <p className="text-sm text-slate-500">{t('book.noFieldsHint')}</p>
-          ) : slotsLoading ? (
-            <p className="text-sm text-slate-500">{t('book.loadingSlots')}</p>
-          ) : slots.length === 0 ? (
-            <p className="text-sm text-slate-500">{t('book.noSlots')}</p>
+          {fieldId ? (
+            <TimeChooser value={when} onChange={changeTime} time={time} />
           ) : (
-            <div className="space-y-2.5">
-              {slots.map((slot) => {
-                const isSelected = selectedSlot?.slot_id === slot.slot_id;
-                return (
-                  <button
-                    key={slot.slot_id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedSlot(slot);
-                      setConflictError(null);
-                    }}
-                    className={`flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-left transition ${
-                      isSelected
-                        ? 'border-emerald-600 bg-emerald-50 ring-2 ring-emerald-500/20 dark:bg-emerald-950/60'
-                        : 'border-slate-200 hover:border-emerald-300 dark:border-slate-700 dark:hover:border-emerald-700'
-                    }`}
-                  >
-                    <div className="space-y-1">
-                      <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                        {formatIST(slot.start_at, lang)} — {formatIST(slot.end_at, lang).split(',').pop()}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
-                        <span className="inline-flex items-center gap-1">
-                          <Tractor className="h-3.5 w-3.5 text-emerald-600" />
-                          {slot.machine_code}
-                          {slot.tractor_code ? ` + ${slot.tractor_code}` : ''}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <User className="h-3.5 w-3.5" />
-                          {lang === 'hi' ? slot.operator_name_hi : slot.operator_name}
-                        </span>
-                        {slot.travel_gap_min > 0 && (
-                          <span>{t('book.travelGap', { min: slot.travel_gap_min })}</span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      {slot.simulate_conflict && <Badge variant="amber">{t('book.mockConflictTag')}</Badge>}
-                      {isSelected && <CheckCircle2 className="h-5 w-5 text-emerald-600" />}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            <p className="text-sm text-slate-500">{t('book.noFieldsHint')}</p>
           )}
 
           <div className="pt-2">
             <Button
               size="lg"
               className="w-full"
-              disabled={!selectedSlot || bookMutation.isPending || fields.length === 0}
+              disabled={!time.isFree || bookMutation.isPending}
               onClick={handleConfirm}
             >
               {bookMutation.isPending && <Loader2 className="h-5 w-5 animate-spin" />}

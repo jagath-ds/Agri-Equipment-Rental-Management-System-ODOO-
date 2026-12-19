@@ -1,3 +1,5 @@
+from typing import Literal
+
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -11,12 +13,13 @@ router = APIRouter(prefix="/api/callbacks", tags=["callbacks"])
 
 
 @router.get("", response_model=list[CallbackOut])
-def list_open_callbacks(
+def list_callbacks(
+    status: Literal["open", "done"] = "open",
     access: Access = Depends(allow("callbacks", "read")),
     conn: psycopg.Connection = Depends(get_db),
 ):
     condition, values = apply_scope("callbacks", access)
-    return callbacks_q.list_open_callbacks(conn, condition, values)
+    return callbacks_q.list_callbacks(conn, status, condition, values)
 
 
 @router.post("", response_model=CallbackOut, status_code=201)
@@ -54,9 +57,11 @@ def update_callback(
 ):
     condition, values = apply_scope("callbacks", access)
     with conn.transaction():
-        existing = callbacks_q.get_callback_by_id(conn, callback_id, condition, values)
+        existing = callbacks_q.lock_callback(conn, callback_id, condition, values)
         if not existing:
             raise HTTPException(status_code=404, detail="Callback not found")
+        if existing["status"] != "open":
+            raise HTTPException(status_code=409, detail="This callback is already closed")
 
         if payload.action == "no_booking":
             cb = callbacks_q.mark_callback_done(conn, callback_id)

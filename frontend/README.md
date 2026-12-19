@@ -27,22 +27,21 @@ npm run build
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `VITE_API_URL` | `http://localhost:8000` | FastAPI backend base URL (no trailing slash) |
-| `VITE_USE_MOCK` | `true` | `true` runs built-in stateful mock fixtures in `src/api/mock.js`; `false` calls the real backend |
+| `VITE_API_URL` | empty | Leave empty to use the backend on this laptop (port 8000), also from phones. Set it only if the backend is hosted elsewhere |
 | `VITE_SHOW_DEV_PICKER` | `true` | Shows the one-click seeded account switcher on the login screen (dev/demo only) |
 
-To switch to the real backend: set `VITE_USE_MOCK=false` and `VITE_API_URL=http://<backend-host>:8000` in `.env`, then restart Vite.
+Start the backend first (see the README in the main folder). There is no fake data mode: every screen uses the real API.
 
 ---
 
-## Demo / Seeded Accounts (Mock Mode)
+## Demo Accounts
 
 Password for all seeded accounts: **`password`**
 
 | Role | Name | Phone | Village | Default Language | Landing Screen |
 |---|---|---|---|---|---|
 | Admin | Rajesh Tiwari | `9826000001` | Depalpur | EN | `/dashboard` |
-| Owner | Virendra Chouhan | `9826000002` | Indore | EN | `/dashboard` |
+| Owner | Virendra Chouhan | `9826000002` | Rau | EN | `/dashboard` |
 | Staff | Pooja Verma | `9826000003` | Hatod | EN | `/callbacks` |
 | Operator | Rameshwar Patidar | `9826000004` | Gautampura | HI | `/jobs` |
 | Farmer | Devendra Patidar | `9826011001` | Depalpur | HI | `/bookings` |
@@ -84,21 +83,21 @@ Password for all seeded accounts: **`password`**
 
 ### Phase 4 — Operator Phone Screens (`src/pages/operator/`)
 - **My Day Plan** (`/jobs`): Hindi-first, 8s polling, 48px–56px touch targets, no prices exposed.
-- **Job Screen** (`/jobs/:id`): `START` (meter) → `PAUSE` (stuck / breakdown) → `RESUME` → `END` (end meter, acres, stuck minutes, rear camera photo, farmer's 4-digit job code). Auto-generates bill on completion and enforces `404` on other operators' jobs.
+- **Job Screen** (`/jobs/:id`): `START` (meter) → `PAUSE` (stuck / breakdown) → `RESUME` → `END` (end meter, acres, rear camera photo, farmer's 4-digit job code). Pause and resume ask for the meter reading. Auto-generates bill on completion and enforces `404` on other operators' jobs.
 - **Add Diesel** (`/diesel`): log litres & cost against a machine.
 - **Report Breakdown** (`/repairs`): immediately marks machine `in_repair` and logs repair entry.
 
 ### Phase 5 — Owner & Admin Screens (`src/pages/owner/`, `src/pages/admin/`)
 - **Owner Dashboard** (`/dashboard`): `Today` / `This Week` / `This Season` tabs, P&L KPIs, **Recharts** bar chart, per-machine table (idle machines highlighted), dues oldest first, operator pay, tools summary, **Export CSV**, and **Print**.
 - **Finances** (`/finances`): loan EMIs and **40% harvester subsidy claim** status.
-- **Admin Users** (`/admin/users`): list, add, activate/deactivate users & assign roles.
+- **Admin Users** (`/admin/users`): list, add, edit, activate/deactivate users & assign roles.
+- **Machines & Prices** (`/admin/setup`): add, edit and delete machine types, prices, machines, tools and villages.
 - **Roles & Permissions Grid** (`/admin/permissions`): live role × module C/R/U/D checkbox grid + `all`/`own` scope dropdown with Admin self-lockout protection.
 - **Audit & SMS Logs Viewer** (`/admin/logs`): System Status strip + **SMS Log (`sms_messages`)**, **In-App Notifications** (detail modal), and **Audit Logs** (handles JSON object `details`).
 
 ### Phase 6 — Polish & Demo Readiness
 - Vite `manualChunks` code-splitting (`vendor`, `charts`, `icons`) for clean builds with zero chunk warnings.
 - Full 5-minute click-by-click demo script in [DEMO_SCRIPT.md](./DEMO_SCRIPT.md).
-- Schema alignment notes verified against Member 1's `origin/backendm1` `models.py`.
 
 ---
 
@@ -107,7 +106,7 @@ Password for all seeded accounts: **`password`**
 ```text
 frontend/
   src/
-    api/          # client.js (JWT + mock toggle), config.js (paths), auth.js, farmer.js, staff.js, mock.js
+    api/          # client.js (requests + JWT), config.js (paths), auth.js, farmer.js, staff.js, operator.js, admin.js
     components/
       feedback/   # ApiErrorBridge, ErrorState (404/409/network), LoadingSkeleton
       shared/     # DataTable, FormDialog, StatusBadge, ActionGuard

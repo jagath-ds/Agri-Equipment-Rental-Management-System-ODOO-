@@ -11,14 +11,33 @@ class AvailabilitySlot(BaseModel):
     machine_id: int
     tractor_id: int | None = None
     operator_id: int
+    machine_code: str
+    tractor_code: str | None
+    operator_name: str
+    operator_name_hi: str | None
+
+
+class FreeWindow(BaseModel):
+    start_at: datetime
+    end_at: datetime
 
 
 class AvailabilityResponse(BaseModel):
     slots: list[AvailabilitySlot]
+    free: list[FreeWindow]
+
+
+class TimeCheck(BaseModel):
+    available: bool
+    machine_code: str | None = None
+    tractor_code: str | None = None
+    operator_name: str | None = None
+    operator_name_hi: str | None = None
+    next_free_slot: FreeWindow | None = None
 
 
 class BookingCreate(BaseModel):
-    farmer_id: int
+    farmer_id: int | None = None
     field_id: int
     machine_type_id: int
     crop: str | None = Field(default=None, max_length=50)
@@ -45,10 +64,19 @@ class BookingOut(BaseModel):
     created_by: int
     created_at: datetime | None = None
     farmer_name: str | None = None
+    farmer_name_hi: str | None = None
     operator_name: str | None = None
+    operator_name_hi: str | None = None
     machine_code: str | None = None
+    tractor_code: str | None = None
+    machine_type_name: str | None = None
+    unit: str | None = None
     field_name: str | None = None
+    acres: Number | None = None
     village_name: str | None = None
+    delay_flag: str | None = None
+    needs_move: bool = False
+    has_photo: bool = False
 
     model_config = {"from_attributes": True}
 

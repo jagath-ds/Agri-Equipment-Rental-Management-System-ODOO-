@@ -8,7 +8,7 @@ All routes start with `/api`. Times are Indian time (`+05:30`) and amounts are n
 | `GET /jobs` | jobs: read | Today's jobs, plus any job that is still running |
 | `GET /jobs/{booking_id}` | jobs: read | One job |
 | `POST /jobs/{booking_id}/start` | jobs: update | `{meter_reading}` |
-| `POST /jobs/{booking_id}/pause` | jobs: update | `{reason: "stuck" or "breakdown", meter_reading?}`, answers with `needs_breakdown_report` and `machine_ids` |
+| `POST /jobs/{booking_id}/pause` | jobs: update | `{reason: "stuck" or "breakdown", meter_reading?, machine_id?, issue?}` |
 | `POST /jobs/{booking_id}/resume` | jobs: update | `{meter_reading?}`, the body may be left out |
 | `POST /jobs/{booking_id}/end` | jobs: update | `{meter_reading, actual_acres, confirmation_code, photo_reference?}`, makes the bill |
 | `GET /diesel`, `POST /diesel` | diesel: read, create | `{machine_id, litres, cost, booking_id?, recorded_at?}` |
@@ -41,8 +41,17 @@ The machine list and "mark serviced" are in `routers/master_data.py`.
   Ending a paused job uses the end meter as the second reading.
 - If a pause is longer than the time on the meter, the job is billed for 0 hours instead of being refused.
 - A job billed by the acre needs more than 0 acres. A bill of Rs 0 is saved as paid.
-- Pausing with the reason "breakdown" does not report a repair, because only the operator knows which of
-  the two machines broke. When `needs_breakdown_report` is true, ask, then send `POST /repairs`.
+- Pausing with the reason "breakdown" reports the repair at once. `machine_id` is needed only when the job
+  uses two machines. A breakdown reported any other way also pauses the job that is running on that machine.
+- A job cannot be resumed while one of its machines is in repair. When the repair is done, the operator gets
+  a message. Or the operator ends the job with the acres finished so far (0 is allowed here), and the rest
+  of the field becomes a callback for the office.
+- `blocked_by` on a job is the code of the machine in repair. An operator can run one job at a time.
+- `needs_move` on a booking means its machine is in repair or its operator is off duty.
+  `PATCH /bookings/{id}/move` gives it a free machine and operator at the same time of day.
+- When an operator goes on leave or is deactivated, their upcoming jobs move to free operators. The office
+  gets a message about jobs that could not be moved. This is refused while the operator is in a job.
+- When a job brings a machine to its service hours, the office gets a message (type `service`).
 - A breakdown also tells all active staff and the owner, and the farmer whose job is running, in the app
   only (type `breakdown`, no answer needed). The farmer also gets an app message with each bill (type `bill`).
 - For operators, the server sets the time of a diesel entry or breakdown, and the repair cost starts at 0.

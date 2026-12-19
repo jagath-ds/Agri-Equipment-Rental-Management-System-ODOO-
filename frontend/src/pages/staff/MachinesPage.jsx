@@ -2,13 +2,16 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, Tractor, UserCog, Wrench } from 'lucide-react';
 import { API_PATHS } from '@/api/config';
-import { completeRepair, createRepair, toggleOperatorLeave, updateMachine } from '@/api/staff';
+import { createRepair, toggleOperatorLeave, updateMachine } from '@/api/staff';
 import { useApiQuery } from '@/hooks/useApiQuery';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/hooks/useToast';
 import { useI18n } from '@/i18n';
+import { machineName, villageName } from '@/lib/names';
 import { formatINR } from '@/lib/format';
 import { ActionGuard } from '@/components/shared/ActionGuard';
 import { FormDialog } from '@/components/shared/FormDialog';
+import { RepairDoneDialog } from '@/components/shared/RepairDoneDialog';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { NetworkErrorState } from '@/components/feedback/ErrorState';
 import { PageSkeleton } from '@/components/feedback/LoadingSkeleton';
@@ -22,10 +25,14 @@ export function MachinesPage() {
   const { t, lang } = useI18n();
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
+  const { can, isAllScope } = usePermissions();
+  const canStartService = isAllScope('repairs');
 
   const [repairTarget, setRepairTarget] = useState(null);
   const [issue, setIssue] = useState('');
   const [cost, setCost] = useState('');
+  const [kind, setKind] = useState('breakdown');
+  const [doneTarget, setDoneTarget] = useState(null);
 
   const { data: machines = [], isLoading, isError, error, refetch } = useApiQuery({
     queryKey: ['machines'],
@@ -34,43 +41,66 @@ export function MachinesPage() {
   const { data: operators = [] } = useApiQuery({
     queryKey: ['operators'],
     path: `${API_PATHS.users}/operators`,
+    enabled: can('machines', 'read') && isAllScope('machines'),
   });
   const { data: repairs = [] } = useApiQuery({
     queryKey: ['repairs'],
     path: API_PATHS.repairs,
+    enabled: can('repairs', 'read'),
   });
 
   const serviceMutation = useMutation({
     mutationFn: (id) => updateMachine(id, { mark_serviced: true, status: 'available' }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['machines'] });
+      ['machines', 'availability', 'bookings', 'repairs', 'operator-jobs', 'operator-job', 'owner-report', 'system-status', 'audit-logs'].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] })
+      );
       pushToast({ variant: 'success', title: t('staff.machines.servicedToast') });
+    },
+    onError: (err) => {
+      if (err.status !== 403) pushToast({ variant: 'error', title: err.message });
     },
   });
 
   const leaveMutation = useMutation({
     mutationFn: ({ id, onLeave }) => toggleOperatorLeave(id, onLeave),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['operators'] }),
+    onSuccess: (operator) => {
+      ['operators', 'bookings', 'booking', 'availability', 'operator-jobs', 'operator-job', 'notifications', 'audit-logs'].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] })
+      );
+      if (operator.on_leave) {
+        pushToast({
+          variant: operator.jobs_left ? 'warning' : 'success',
+          title: t('staff.machines.leaveSaved', { name: operator.name, count: operator.moved_jobs }),
+          description: operator.jobs_left ? t('staff.machines.leaveLeft', { count: operator.jobs_left }) : undefined,
+          duration: 8000,
+        });
+      } else {
+        pushToast({
+          variant: 'success',
+          title: `${operator.name} — ${t('staff.machines.available')}`,
+        });
+      }
+    },
+    onError: (err) => {
+      if (err.status !== 403) pushToast({ variant: 'error', title: err.message });
+    },
   });
 
   const repairMutation = useMutation({
     mutationFn: createRepair,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['machines'] });
-      queryClient.invalidateQueries({ queryKey: ['repairs'] });
+      ['machines', 'repairs', 'bookings', 'booking', 'availability', 'operator-jobs', 'operator-job', 'notifications', 'sms-messages', 'system-status', 'owner-report', 'audit-logs'].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] })
+      );
       pushToast({ variant: 'warning', title: t('staff.machines.repairLogged') });
       setRepairTarget(null);
+      setKind('breakdown');
       setIssue('');
       setCost('');
     },
-  });
-
-  const doneMutation = useMutation({
-    mutationFn: (id) => completeRepair(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['machines'] });
-      queryClient.invalidateQueries({ queryKey: ['repairs'] });
-      pushToast({ variant: 'success', title: t('staff.machines.repairCompleted') });
+    onError: (err) => {
+      if (err.status !== 403) pushToast({ variant: 'error', title: err.message });
     },
   });
 
@@ -98,7 +128,7 @@ export function MachinesPage() {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <span className="font-mono text-base font-bold text-slate-900 dark:text-slate-100">{m.code}</span>
-                  <p className="text-xs text-slate-500">{lang === 'hi' ? m.type_name_hi : m.type_name}</p>
+                  <p className="text-xs text-slate-500">{machineName(m.type_name, lang)}</p>
                 </div>
                 <StatusBadge status={m.status} />
               </div>
@@ -108,7 +138,8 @@ export function MachinesPage() {
                   {t('staff.machines.engineHours')}: <strong>{m.engine_hours}h</strong>
                 </span>
                 <span>
-                  {t('staff.machines.serviceDue')}: <strong>{m.service_due_at_hours}h</strong>
+                  {t('staff.machines.serviceDue')}:{' '}
+                  <strong>{m.service_due_at_hours != null ? `${m.service_due_at_hours}h` : '—'}</strong>
                 </span>
               </div>
 
@@ -124,7 +155,12 @@ export function MachinesPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => setRepairTarget(m)}
+                    onClick={() => {
+                      setKind('breakdown');
+                      setIssue('');
+                      setCost('');
+                      setRepairTarget(m);
+                    }}
                   >
                     <Wrench className="h-3.5 w-3.5" />
                     {t('staff.machines.logRepair')}
@@ -168,7 +204,7 @@ export function MachinesPage() {
                   <span className="text-xs text-slate-500">({formatINR(r.cost)})</span>
                 </div>
                 <ActionGuard module="repairs" action="update">
-                  <Button size="sm" disabled={doneMutation.isPending} onClick={() => doneMutation.mutate(r.id)}>
+                  <Button size="sm" onClick={() => setDoneTarget(r)}>
                     {t('staff.machines.repairDone')}
                   </Button>
                 </ActionGuard>
@@ -196,7 +232,7 @@ export function MachinesPage() {
                 <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
                   {lang === 'hi' ? op.name_hi || op.name : op.name}
                 </p>
-                <p className="text-xs text-slate-500">{op.village_name}</p>
+                <p className="text-xs text-slate-500">{villageName(op.village, lang)}</p>
               </div>
               <ActionGuard module="machines" action="update" fallback={
                 <Badge variant={op.on_leave ? 'amber' : 'emerald'}>
@@ -217,29 +253,43 @@ export function MachinesPage() {
         </CardContent>
       </Card>
 
+      <RepairDoneDialog repair={doneTarget} onClose={() => setDoneTarget(null)} />
+
       {/* Log Repair Dialog */}
       <FormDialog
         open={Boolean(repairTarget)}
         title={`${t('staff.machines.logRepair')} — ${repairTarget?.code}`}
-        onClose={() => setRepairTarget(null)}
+        onClose={() => {
+          setRepairTarget(null);
+          setKind('breakdown');
+          setIssue('');
+          setCost('');
+        }}
         submitLabel={t('staff.machines.logRepair')}
         submitting={repairMutation.isPending}
         onSubmit={() =>
           repairMutation.mutate({
             machine_id: repairTarget.id,
-            type: 'breakdown',
-            issue,
+            type: kind,
+            issue: issue.trim(),
             cost: Number(cost || 0),
           })
         }
       >
+        <div>
+          <label className="mb-1 block text-xs font-medium">{t('staff.machines.repairKind')}</label>
+          <select value={kind} onChange={(e) => setKind(e.target.value)} className="focus-ring h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900">
+            <option value="breakdown">{t('staff.machines.kindBreakdown')}</option>
+            {canStartService && <option value="service">{t('staff.machines.kindService')}</option>}
+          </select>
+        </div>
         <div>
           <label className="mb-1 block text-xs font-medium">{t('staff.machines.repairIssue')}</label>
           <Input value={issue} onChange={(e) => setIssue(e.target.value)} required />
         </div>
         <div>
           <label className="mb-1 block text-xs font-medium">{t('staff.machines.repairCost')}</label>
-          <Input type="number" min="0" value={cost} onChange={(e) => setCost(e.target.value)} />
+          <Input type="number" min="0" step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} />
         </div>
       </FormDialog>
     </div>

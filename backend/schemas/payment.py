@@ -12,4 +12,4 @@ class PaymentCreate(BaseModel):
 
 
 class BillReminder(BaseModel):
-    bill_id: int
+    bill_id: int | None = None

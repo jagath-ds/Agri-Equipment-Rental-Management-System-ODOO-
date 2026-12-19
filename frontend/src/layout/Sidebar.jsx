@@ -93,11 +93,11 @@ export function Sidebar({ open, onClose }) {
 
   return (
     <>
-      <aside className="hidden w-64 shrink-0 border-r border-slate-200 lg:block dark:border-slate-800">
+      <aside className="hidden w-64 shrink-0 border-r border-slate-200 lg:block print:hidden dark:border-slate-800">
         <div className="sticky top-0 h-screen">{navContent}</div>
       </aside>
       {open && (
-        <div className="fixed inset-0 z-40 flex lg:hidden" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-40 flex lg:hidden print:hidden" role="dialog" aria-modal="true">
           <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]" onClick={onClose} />
           <div className="relative z-10 h-full w-72 max-w-[85vw] shadow-xl">{navContent}</div>
         </div>

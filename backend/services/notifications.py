@@ -31,6 +31,46 @@ def create_notification(
     return phone, text_hi, user_id
 
 
+def tell_office(conn, notif_type, text_hi, text_en):
+    for user_id in notifications_q.list_office_user_ids(conn):
+        notifications_q.insert_notification(
+            conn, user_id=user_id, booking_id=None, notif_type=notif_type,
+            text_hi=text_hi, text_en=text_en,
+        )
+
+
+def mark_read(conn, user, notification_id):
+    saved = notifications_q.mark_read(conn, notification_id, user["id"])
+    if saved is None:
+        raise NotFound("Notification not found")
+    return saved
+
+
+def send_message(conn, user, data):
+    farmer_id = data.farmer_id if data.target_type == "farmer" else None
+    village_id = data.village_id if data.target_type == "village" else None
+    booking_id = data.booking_id if data.target_type == "booking" else None
+    with conn.transaction():
+        if booking_id is not None:
+            booking = bookings_q.get_booking_detail(conn, booking_id)
+            farmer_id = booking["farmer_id"] if booking else None
+        farmers = notifications_q.find_message_farmers(conn, farmer_id, village_id)
+        if not farmers:
+            raise NotFound("No farmer was found for this message")
+        messages = [
+            create_notification(
+                conn, farmer["id"], farmer["phone"], data.type, data.text_hi, data.text_en, booking_id
+            )
+            for farmer in farmers
+        ]
+        details = {
+            "type": data.type, "farmer_id": farmer_id, "village_id": village_id,
+            "booking_id": booking_id, "sent_count": len(messages),
+        }
+        log_action(conn, user, "notifications", booking_id or 0, "create", details)
+    return messages
+
+
 def respond_to_alert(conn, user, notification_id, response):
     messages = []
     with conn.transaction():
@@ -86,15 +126,9 @@ def trigger_repair_alerts(conn: psycopg.Connection, machine: dict, issue: str) -
             )
         )
 
-    for user_id in notifications_q.list_office_user_ids(conn):
-        notifications_q.insert_notification(
-            conn,
-            user_id=user_id,
-            booking_id=None,
-            notif_type="breakdown",
-            text_hi=f"मशीन {code} खराब: {issue}",
-            text_en=f"Machine {code} broke down: {issue}",
-        )
+    tell_office(
+        conn, "breakdown", f"मशीन {code} खराब: {issue}", f"Machine {code} broke down: {issue}"
+    )
     return messages
 
 

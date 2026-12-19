@@ -10,8 +10,10 @@ from queries import bookings as bookings_q
 from queries import jobs as jobs_q
 from queries import repairs as repairs_q
 from rules.job_execution import create_job_execution, end_job, pause_job, resume_job, start_job
-from services.notifications import create_notification, trigger_straw_reaper_suggestion
-from services.repairs import refresh_availability
+from services.notifications import create_notification, tell_office, trigger_straw_reaper_suggestion
+from services.photos import remove_photo, save_photo
+from services.callbacks import add_callback
+from services.repairs import open_breakdown, refresh_availability
 from services.scheduling import is_machine_eligible
 
 BILLING_MODES = {"hour": "hourly", "acre": "acreage"}
@@ -91,7 +93,13 @@ def start_operator_job(conn, user, booking_id, meter):
             raise Conflict("Only a booked job can be started")
         machines = bookings_q.lock_machines_for_update(conn, used_machines(booking))
         if not all(can_start(conn, machine) for machine in machines):
-            raise Conflict("The assigned machine is not available")
+            raise Conflict(
+                "The machine for this job is in repair or in use. Ask the office to move the job."
+            )
+        if bookings_q.lock_operator_for_update(conn, user["id"]) is None:
+            raise Conflict("You are marked as on leave")
+        if jobs_q.has_running_job(conn, user["id"]):
+            raise Conflict("End your running job first")
 
         job = start_job(new_execution(booking), user["id"], started_at, meter)
         jobs_q.insert_job_log(conn, booking_id, started_at, job.starting_meter)
@@ -105,39 +113,69 @@ def start_operator_job(conn, user, booking_id, meter):
     }
 
 
-def pause_operator_job(conn, user, booking_id, meter, reason):
+def choose_broken_machine(job, machine_id):
+    machine_ids = used_machines(job)
+    if machine_id is None and len(machine_ids) == 1:
+        return machine_ids[0]
+    if machine_id not in machine_ids:
+        raise InvalidInput("Choose which machine of this job broke down")
+    return machine_id
+
+
+def pause_operator_job(conn, user, booking_id, data):
     paused_at = datetime.now(IST)
+    repair, messages = None, []
     with conn.transaction():
+        if data.reason == "breakdown":
+            broken_id = choose_broken_machine(
+                get_job(conn, booking_id, user["id"]), data.machine_id
+            )
+            repairs_q.lock_affected_bookings(conn, broken_id)
         booking, log, job = load_running_job(conn, user, booking_id)
-        has_reading = meter is not None
-        meter = meter if has_reading else job.last_meter_reading
+        has_reading = data.meter_reading is not None
+        meter = data.meter_reading if has_reading else job.last_meter_reading
         with rule_errors_as(Conflict):
-            job = pause_job(job, user["id"], paused_at, meter, reason, has_reading=has_reading)
+            job = pause_job(
+                job, user["id"], paused_at, meter, data.reason, has_reading=has_reading
+            )
         jobs_q.pause_job_log(conn, log["id"], job)
-        machine_ids = used_machines(booking)
-        already_reported = any(
-            repairs_q.count_open_work(conn, machine_id)["breakdowns"] for machine_id in machine_ids
-        )
-        details = {"state": "paused", "reason": reason, "meter": job.paused_meter}
+        details = {"state": "paused", "reason": data.reason, "meter": job.paused_meter}
         log_action(conn, user, "jobs", booking_id, "update", details)
+
+        if data.reason == "breakdown":
+            machine = repairs_q.lock_machine(conn, broken_id)
+            if not repairs_q.count_open_work(conn, broken_id)["breakdowns"]:
+                issue = (data.issue or "").strip() or f"Stopped during job #{booking_id}"
+                repair, messages = open_breakdown(
+                    conn, user, machine, booking_id, issue, 0, paused_at
+                )
     return {
-        "job_id": booking_id, "status": "paused", "paused_at": paused_at, "reason": reason,
-        "needs_breakdown_report": reason == "breakdown" and not already_reported,
-        "machine_ids": machine_ids,
-    }
+        "job_id": booking_id, "status": "paused", "paused_at": paused_at, "reason": data.reason,
+        "repair_id": repair["id"] if repair else None,
+    }, messages
 
 
 def resume_operator_job(conn, user, booking_id, meter=None):
     resumed_at = datetime.now(IST)
     with conn.transaction():
-        _, log, job = load_running_job(conn, user, booking_id)
+        booking, log, job = load_running_job(conn, user, booking_id)
+        machines = bookings_q.lock_machines_for_update(conn, used_machines(booking))
+        if any(machine["status"] == "in_repair" for machine in machines):
+            raise Conflict(
+                "The machine is in repair. Wait until the office marks it done, "
+                "or end the job with the work finished so far."
+            )
         has_reading = meter is not None
+        skip_clock_wait = job.pause_reason == "breakdown" and job.paused_meter is None
         with rule_errors_as(Conflict):
             resumed = resume_job(
                 job, user["id"], resumed_at, meter if has_reading else job.last_meter_reading,
                 has_reading=has_reading,
             )
-        stuck_for = seconds(resumed.accumulated_stuck - job.accumulated_stuck)
+        if skip_clock_wait:
+            stuck_for = Decimal("0")
+        else:
+            stuck_for = seconds(resumed.accumulated_stuck - job.accumulated_stuck)
         stuck_minutes = jobs_q.resume_job_log(
             conn, log["id"], stuck_for, resumed_at, resumed.last_meter_reading
         )
@@ -149,12 +187,41 @@ def resume_operator_job(conn, user, booking_id, meter=None):
     }
 
 
+def add_job_photo(conn, user, booking_id, content):
+    name = save_photo(content)
+    try:
+        with conn.transaction():
+            _, log, _ = load_running_job(conn, user, booking_id)
+            jobs_q.set_photo(conn, log["id"], name)
+            log_action(conn, user, "jobs", booking_id, "update", {"photo": name})
+    except Exception:
+        remove_photo(name)
+        raise
+    remove_photo(log["photo_path"])
+    return {"job_id": booking_id, "has_photo": True}
+
+
+def tell_office_if_service_due(conn, machine_id):
+    machine = repairs_q.lock_machine(conn, machine_id)
+    open_work = repairs_q.count_open_work(conn, machine_id)
+    if open_work["breakdowns"] or open_work["services"]:
+        return
+    tell_office(
+        conn, "service",
+        f"मशीन {machine['code']} की सर्विस का समय हो गया। सर्विस तक यह बुक नहीं होगी।",
+        f"Machine {machine['code']} is due for service. It cannot work until it is serviced.",
+    )
+
+
 def complete_operator_job(conn, user, booking_id, data):
     ended_at = datetime.now(IST)
     with conn.transaction():
         booking, log, job = load_running_job(conn, user, booking_id)
         if data.confirmation_code != booking["job_code"]:
             raise BadRequest("The farmer's 4-digit code is not correct")
+        if job.pause_reason == "breakdown" and job.paused_meter is None:
+            # Breakdown stopped by office (or without a meter reading): don't deduct overnight repair wait.
+            job = replace(job, paused_at=ended_at)
         with rule_errors_as(InvalidInput):
             job = end_job(
                 job, user["id"], ended_at, data.meter_reading, data.actual_acres,
@@ -180,7 +247,8 @@ def complete_operator_job(conn, user, booking_id, data):
         for machine in bookings_q.lock_machines_for_update(conn, used_machines(booking)):
             meter = job.ending_meter if machine["id"] == meter_owner else 0
             jobs_q.add_engine_hours(conn, machine["id"], job.engine_hours, meter)
-            refresh_availability(conn, machine["id"])
+            if refresh_availability(conn, machine["id"]) == "in_repair":
+                tell_office_if_service_due(conn, machine["id"])
 
         farmer = bookings_q.get_active_farmer(conn, booking["farmer_id"])
         messages = []
@@ -192,6 +260,10 @@ def complete_operator_job(conn, user, booking_id, data):
             ))
             if booking["machine_type"] == HARVESTER:
                 messages.append(trigger_straw_reaper_suggestion(conn, booking_id))
+            acres_left = booking["field_acres"] - job.actual_acres
+            if log["pause_reason"] == "breakdown" and acres_left > 0:
+                note = f"Breakdown stopped job #{booking_id}. {acres_left} acres left to book."
+                add_callback(conn, farmer, farmer["phone"], note, user)
         details = {
             "state": "done", "bill_id": bill["id"], "engine_hours": job.engine_hours,
             "stuck_seconds": seconds(job.accumulated_stuck), "billable_hours": job.billable_hours,

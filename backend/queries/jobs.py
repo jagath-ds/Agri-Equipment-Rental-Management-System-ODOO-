@@ -6,12 +6,16 @@ SELECT_JOB = """
            CASE WHEN job_logs.paused_at IS NOT NULL THEN 'paused'
                 ELSE bookings.status END AS status,
            fields.name AS field_name, fields.acres, villages.name AS village_name,
-           users.name AS farmer_name,
+           users.name AS farmer_name, users.name_hi AS farmer_name_hi,
+           COALESCE(tractors.engine_hours, machines.engine_hours) AS engine_hours,
            machines.code AS machine_code, tractors.code AS tractor_code,
            machine_types.name AS machine_type, machine_types.unit AS billing_unit,
-           job_logs.started_at, job_logs.start_meter, job_logs.ended_at, job_logs.end_meter,
+           job_logs.started_at, job_logs.start_meter, job_logs.last_meter_reading,
+           job_logs.paused_meter, job_logs.ended_at, job_logs.end_meter,
            job_logs.acres_covered, job_logs.photo_path, job_logs.paused_at,
-           job_logs.pause_reason, job_logs.stuck_minutes, job_logs.billable_hours
+           job_logs.pause_reason, job_logs.stuck_minutes, job_logs.billable_hours,
+           CASE WHEN tractors.status = 'in_repair' THEN tractors.code
+                WHEN machines.status = 'in_repair' THEN machines.code END AS blocked_by
     FROM bookings
     JOIN fields ON fields.id = bookings.field_id
     JOIN villages ON villages.id = fields.village_id
@@ -46,7 +50,7 @@ LOCK_BOOKING_SQL = """
 
 LOCK_JOB_LOG_SQL = """
     SELECT id, started_at, start_meter, ended_at, paused_at, pause_reason,
-           stuck_seconds, last_event_at, last_meter_reading, paused_meter
+           stuck_seconds, last_event_at, last_meter_reading, paused_meter, photo_path
     FROM job_logs
     WHERE booking_id = %s
     FOR NO KEY UPDATE
@@ -64,6 +68,14 @@ PAUSE_JOB_SQL = """
     WHERE id = %s
 """
 
+STOP_FOR_BREAKDOWN_SQL = """
+    UPDATE job_logs
+    SET last_event_at = CASE WHEN paused_at IS NULL THEN %s ELSE last_event_at END,
+        paused_at = COALESCE(paused_at, %s),
+        pause_reason = 'breakdown'
+    WHERE booking_id = ANY(%s) AND ended_at IS NULL
+"""
+
 RESUME_JOB_SQL = """
     UPDATE job_logs
     SET stuck_seconds = stuck_seconds + %s,
@@ -77,7 +89,7 @@ RESUME_JOB_SQL = """
 COMPLETE_JOB_LOG_SQL = """
     UPDATE job_logs
     SET ended_at = %s, last_event_at = %s, end_meter = %s, last_meter_reading = %s,
-        acres_covered = %s, photo_path = %s, billable_hours = %s,
+        acres_covered = %s, photo_path = COALESCE(photo_path, %s), billable_hours = %s,
         stuck_seconds = %s, stuck_minutes = floor(%s / 60),
         paused_at = NULL, pause_reason = NULL, paused_meter = NULL
     WHERE id = %s
@@ -135,6 +147,21 @@ def complete_job_log(conn, job_log_id, job, stuck_seconds):
             job.photo_reference, job.billable_hours, stuck_seconds, stuck_seconds, job_log_id,
         ),
     )
+
+
+def has_running_job(conn, operator_id):
+    return conn.execute(
+        "SELECT 1 FROM bookings WHERE operator_id = %s AND status = 'in_progress' LIMIT 1",
+        (operator_id,),
+    ).fetchone() is not None
+
+
+def stop_for_breakdown(conn, booking_ids, stopped_at):
+    conn.execute(STOP_FOR_BREAKDOWN_SQL, (stopped_at, stopped_at, booking_ids))
+
+
+def set_photo(conn, job_log_id, name):
+    conn.execute("UPDATE job_logs SET photo_path = %s WHERE id = %s", (name, job_log_id))
 
 
 def set_booking_status(conn, booking_id, status):

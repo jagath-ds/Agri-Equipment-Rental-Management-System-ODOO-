@@ -1,7 +1,9 @@
 import { Receipt } from 'lucide-react';
 import { API_PATHS } from '@/api/config';
 import { useApiQuery } from '@/hooks/useApiQuery';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useI18n } from '@/i18n';
+import { machineName, unitName } from '@/lib/names';
 import { formatINR, formatISTDate } from '@/lib/format';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { NetworkErrorState } from '@/components/feedback/ErrorState';
@@ -11,10 +13,12 @@ import { Card, CardContent } from '@/components/ui/Card';
 // Read-only itemised bills & khata view; all totals come straight from the backend (GST always ₹0).
 export function BillsPage() {
   const { t, lang } = useI18n();
+  const allScope = usePermissions().isAllScope('bills');
 
   const { data, isLoading, isError, error, refetch } = useApiQuery({
     queryKey: ['bills'],
     path: API_PATHS.bills,
+    refetchInterval: 10000,
   });
 
   if (isLoading) return <PageSkeleton />;
@@ -70,9 +74,10 @@ export function BillsPage() {
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                      {lang === 'hi' ? bill.description_hi || bill.description : bill.description}
+                      {machineName(bill.description, lang)}
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {allScope && `${(lang === 'hi' && bill.farmer_name_hi) || bill.farmer_name} • `}
                       Bill #{bill.id} • {formatISTDate(bill.created_at, lang)}
                     </p>
                   </div>
@@ -83,13 +88,13 @@ export function BillsPage() {
                   <div>
                     <p className="text-slate-500">{t('bills.qty')}</p>
                     <p className="font-semibold text-slate-900 dark:text-slate-100">
-                      {bill.qty} {bill.unit}
+                      {bill.qty} {unitName(bill.unit, lang)}
                     </p>
                   </div>
                   <div>
                     <p className="text-slate-500">{t('bills.rate')}</p>
                     <p className="font-semibold text-slate-900 dark:text-slate-100">
-                      {formatINR(bill.rate)} / {bill.unit}
+                      {formatINR(bill.rate)} / {unitName(bill.unit, lang)}
                     </p>
                   </div>
                   <div>

@@ -8,9 +8,11 @@ UPDATE_BILL_PAYMENT_SQL = "UPDATE bills SET paid_amount = %s, status = %s WHERE 
 
 LIST_PAYMENTS_SQL = """
     SELECT payments.id, payments.bill_id, payments.amount, payments.mode,
-           payments.received_by, payments.created_at, bills.farmer_id
+           payments.received_by, payments.created_at, bills.farmer_id,
+           users.name AS farmer_name, users.name_hi AS farmer_name_hi
     FROM payments
     JOIN bills ON bills.id = payments.bill_id
+    JOIN users ON users.id = bills.farmer_id
     WHERE (%s::integer IS NULL OR bills.farmer_id = %s)
     ORDER BY payments.created_at DESC, payments.id DESC
 """

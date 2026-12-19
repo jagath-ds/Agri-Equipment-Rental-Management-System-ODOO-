@@ -23,11 +23,15 @@ export function pauseJob(id, payload) {
 }
 
 /** Resumes a paused job. */
-export function resumeJob(id) {
-  return apiRequest(`${API_PATHS.jobs}/${id}/resume`, { method: 'POST' });
+export function resumeJob(id, payload) {
+  return apiRequest(`${API_PATHS.jobs}/${id}/resume`, { method: 'POST', body: payload });
 }
 
-/** Ends a job with end hour meter, acres covered, optional photo, and farmer's 4-digit job code. */
+export function uploadJobPhoto(id, file) {
+  return apiRequest(`${API_PATHS.jobs}/${id}/photo`, { method: 'POST', body: file });
+}
+
+/** Ends a job with end hour meter, acres covered, and farmer's 4-digit job code. */
 export function endJob(id, payload) {
   return apiRequest(`${API_PATHS.jobs}/${id}/end`, { method: 'POST', body: payload });
 }

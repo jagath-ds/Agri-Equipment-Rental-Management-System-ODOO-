@@ -1,9 +1,7 @@
-// Single fetch wrapper injecting JWT, supporting VITE_USE_MOCK, and normalizing API errors.
+// Single fetch wrapper injecting JWT and normalizing API errors.
 import { STORAGE_KEYS } from '@/lib/storage';
-import { mockDispatch } from './mock';
 
-const BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '');
-export const USE_MOCK = String(import.meta.env.VITE_USE_MOCK || 'false') === 'true';
+const BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
 /**
  * Normalized API error with HTTP status, message, and optional 409 suggested slot payload.
@@ -40,11 +38,12 @@ export function registerApiErrorHandlers({ onUnauthorized, onForbidden }) {
  * @returns {boolean}
  */
 function isJwtExpired(token) {
-  if (!token || token.startsWith('mock-jwt.')) return false;
+  if (!token) return false;
   const parts = token.split('.');
   if (parts.length !== 3) return false;
   try {
-    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const raw = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const base64 = raw.padEnd(Math.ceil(raw.length / 4) * 4, '=');
     const payload = JSON.parse(atob(base64));
     if (typeof payload?.exp !== 'number') return false;
     return Date.now() >= payload.exp * 1000;
@@ -88,13 +87,13 @@ function buildError(status, payload) {
 }
 
 /**
- * Executes an API call against FastAPI or mock fixtures when VITE_USE_MOCK=true.
+ * Executes an API call against FastAPI.
  * @param {string} path
- * @param {{ method?: string, body?: any, headers?: Record<string, string>, params?: Record<string, any>, skipAuthRedirect?: boolean }} [options]
+ * @param {{ method?: string, body?: any, headers?: Record<string, string>, params?: Record<string, any>, skipAuthRedirect?: boolean, asBlob?: boolean }} [options]
  * @returns {Promise<any>}
  */
 export async function apiRequest(path, options = {}) {
-  const { method = 'GET', body, headers = {}, params, skipAuthRedirect = false } = options;
+  const { method = 'GET', body, headers = {}, params, skipAuthRedirect = false, asBlob = false } = options;
   const token = getToken();
 
   let finalPath = path;
@@ -110,47 +109,43 @@ export async function apiRequest(path, options = {}) {
   let status;
   let data;
 
-  if (USE_MOCK) {
-    const result = await mockDispatch(path, { method, body, params, token });
-    if (result && result.__mockError) {
-      status = result.status;
-      data = result.body;
-    } else {
-      return result;
-    }
-  } else {
-    const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
-    const reqHeaders = {
-      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...headers,
-    };
+  const isFile = body instanceof Blob;
+  const hasBody = body !== undefined;
+  const reqHeaders = {
+    ...(hasBody ? { 'Content-Type': isFile ? body.type || 'application/octet-stream' : 'application/json' } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...headers,
+  };
 
-    let response;
-    try {
-      response = await fetch(`${BASE_URL}${finalPath}`, {
-        method,
-        headers: reqHeaders,
-        body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
-      });
-    } catch {
-      throw new ApiError({
-        status: 0,
-        message: 'Unable to reach the server. Check your connection and retry.',
-        isNetworkError: true,
-      });
-    }
-
-    status = response.status;
-    if (status === 204) return null;
-
-    const ct = response.headers.get('content-type') || '';
-    data = ct.includes('application/json')
-      ? await response.json().catch(() => ({}))
-      : { message: await response.text().catch(() => '') };
-
-    if (response.ok) return data;
+  let response;
+  try {
+    response = await fetch(`${BASE_URL}${finalPath}`, {
+      method,
+      headers: reqHeaders,
+      body: body === undefined || isFile ? body : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError({
+      status: 0,
+      message: 'Unable to reach the server. Check your connection and retry.',
+      isNetworkError: true,
+    });
   }
+
+  status = response.status;
+  if (status === 204) return null;
+  if (response.ok && asBlob) return response.blob();
+
+  const ct = response.headers.get('content-type') || '';
+  if (ct.includes('application/json')) {
+    data = await response.json().catch(() => ({}));
+  } else {
+    const text = await response.text().catch(() => '');
+    const isHtml = /^\s*</.test(text);
+    data = { message: isHtml ? '' : text };
+  }
+
+  if (response.ok) return data;
 
   const err = buildError(status, data);
   if (status === 401 && !skipAuthRedirect && unauthorizedHandler) {

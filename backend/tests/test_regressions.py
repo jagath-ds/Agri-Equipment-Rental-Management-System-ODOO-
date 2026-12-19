@@ -176,7 +176,8 @@ def test_the_bill_above_the_deposit_adds_up(demo):
     [
         ("2020-01-01T08:00:00", "2020-01-01T10:00:00"),
         (f"{DAY}T05:30:00", f"{DAY}T07:30:00"),
-        (f"{DAY}T19:00:00", f"{DAY}T21:00:00"),
+        (f"{DAY}T19:00:00", f"{DAY}T19:31:00"),
+        (f"{DAY}T08:00:00", f"{DAY}T08:29:00"),
         (f"{DAY}T08:00:00", f"{NEXT_DAY}T10:00:00"),
         (f"{DAY}T22:00:00+00:00", f"{DAY}T23:00:00+00:00"),
     ],
@@ -190,7 +191,7 @@ def test_bookings_must_be_in_the_future_and_in_working_hours(demo, start_at, end
 
 
 def test_the_whole_working_day_can_be_booked(demo):
-    times = {"start_at": f"{DAY}T06:00:00", "end_at": f"{DAY}T20:00:00"}
+    times = {"start_at": f"{DAY}T06:00:00", "end_at": f"{DAY}T19:30:00"}
     assert demo.book(FARMER, TRACTOR, **times).status_code == 201
 
 
@@ -259,26 +260,6 @@ def test_a_breakdown_tells_the_office_and_the_running_farmer_in_the_app(demo):
     assert [row["booking_id"] for row in inbox(demo, FARMER, "breakdown")] == [running["id"]]
     assert inbox(demo, FARMER, "repair") == []
     assert [sms["phone"] for sms in demo.outgoing_sms()[sent:]] == [OTHER]
-
-
-def test_a_breakdown_pause_asks_for_a_report(demo):
-    booking = todays_booking(demo)
-    path = f"/jobs/{booking['id']}"
-    start(demo, booking)
-    stuck = demo.call(OPERATOR, "POST", f"{path}/pause", {"reason": "stuck"}).json()
-    assert stuck["needs_breakdown_report"] is False
-    demo.call(OPERATOR, "POST", f"{path}/resume")
-
-    paused = demo.call(OPERATOR, "POST", f"{path}/pause", {"reason": "breakdown"}).json()
-    assert paused["needs_breakdown_report"] is True
-    assert paused["machine_ids"] == [demo.machines["SD-02"], demo.machines["TR-01"]]
-    assert demo.machine("TR-01")["status"] == "busy"
-
-    demo.call(OPERATOR, "POST", f"{path}/resume")
-    report = {"machine_id": demo.machines["TR-01"], "type": "breakdown", "issue": "Leak"}
-    demo.call(OPERATOR, "POST", "/repairs", report)
-    paused = demo.call(OPERATOR, "POST", f"{path}/pause", {"reason": "breakdown"}).json()
-    assert paused["needs_breakdown_report"] is False
 
 
 def test_rain_alerts_are_not_repeated_and_skip_running_jobs(demo):
@@ -450,3 +431,140 @@ def test_confirming_the_counted_late_days_needs_no_reason(demo):
     body = {"condition_in": "Good", "assessed_late_days": 3}
     result = demo.call(STAFF, "POST", f"/tools/rentals/{rental}/checkin", body)
     assert result.json()["settlement"]["late_fee"] == 900
+
+
+def test_overnight_breakdown_without_meter_does_not_zero_hourly_bill(demo):
+    booking = demo.book(FARMER, TRACTOR).json()
+    operator = start(demo, booking, meter=100)
+    report = {"machine_id": booking["machine_id"], "type": "breakdown", "issue": "Belt snapped"}
+    repair_id = demo.call(STAFF, "POST", "/repairs", report).json()["id"]
+    demo.conn.execute(
+        "UPDATE job_logs SET started_at = started_at - INTERVAL '20 hours', "
+        "last_event_at = last_event_at - INTERVAL '18 hours', "
+        "paused_at = paused_at - INTERVAL '18 hours' WHERE booking_id = %s", [booking["id"]],
+    )
+    assert demo.call(STAFF, "POST", f"/repairs/{repair_id}/done", {"cost": 500}).status_code == 200
+    done = end(demo, operator, booking["id"], 102, 3).json()
+    assert (done["billable_hours"], done["bill"]["amount"]) == (2, 2000)
+
+    today = demo.call(OWNER, "GET", "/reports?period=today").json()
+    op = next(row for row in today["operator_pay"] if row["id"] == booking["operator_id"])
+    assert op["hours"] == 2
+    mach = next(row for row in today["per_machine"] if row["code"] == booking["machine_code"])
+    assert mach["hours"] == 2
+
+
+def test_photo_reference_cannot_overwrite_real_uploaded_photo(demo, client, tmp_path, monkeypatch):
+    from core.security import create_token
+    from services import photos
+
+    monkeypatch.setattr(photos, "UPLOADS", tmp_path / "uploads")
+    job = todays_booking(demo)
+    start(demo, job)
+    jpg = b"\xff\xd8\xff\xe0" + b"0" * 64
+    headers = {"Authorization": f"Bearer {create_token(job['operator_id'])}", "Content-Type": "image/jpeg"}
+    assert client.post(f"/api/jobs/{job['id']}/photo", headers=headers, content=jpg).status_code == 200
+    end(demo, OPERATOR, job["id"], 102, 3, photo_reference="typed.jpg")
+
+    assert demo.call(FARMER, "GET", f"/bookings/{job['id']}").json()["has_photo"] is True
+    assert demo.call(FARMER, "GET", f"/bookings/{job['id']}/photo").content == jpg
+
+
+def test_machine_type_and_service_and_update_guards(demo):
+    tractor_type = demo.types[TRACTOR]
+    for bad in ({"unit": "acre"}, {"is_small_tool": True}, {"needs_tractor": True}):
+        assert demo.call(ADMIN, "PATCH", f"/machine-types/{tractor_type}", bad).status_code == 409
+
+    ch = demo.machines["CH-01"]
+    service = {"machine_id": ch, "type": "service", "issue": "200h service"}
+    assert demo.call(STAFF, "POST", "/repairs", service).status_code == 201
+    assert change_machine(demo, STAFF, "CH-01", mark_serviced=True).status_code == 409
+
+    assert change_machine(demo, ADMIN, "TR-01", engine_hours=1).status_code == 400
+    overdue = change_machine(demo, ADMIN, "TR-04", engine_hours=600).json()
+    assert overdue["status"] == "in_repair"
+    assert change_machine(demo, ADMIN, "TR-01", type_id=demo.types["Seed Drill"]).status_code == 409
+
+
+def test_availability_slots_respect_booking_id(demo):
+    booking = demo.book(FARMER, "Combine Harvester").json()
+    field_id = booking["field_id"]
+    base = f"/availability?machine_type_id={demo.types['Combine Harvester']}&field_id={field_id}&date={DAY}"
+    without_id = [s["start_at"][11:16] for s in demo.call(FARMER, "GET", base).json()["slots"]]
+    with_id = [s["start_at"][11:16] for s in demo.call(FARMER, "GET", f"{base}&booking_id={booking['id']}").json()["slots"]]
+    assert "08:00" not in without_id
+    assert "08:00" in with_id
+
+
+def test_cancel_booking_settles_alerts_closes_callback_and_tells_operator(demo):
+    booking = demo.book(FARMER, TRACTOR).json()
+    assert rain_alert(demo) == 1
+    alert = inbox(demo, FARMER, "rain")[0]["id"]
+    assert respond(demo, FARMER, alert, "reschedule").status_code == 200
+    assert demo.call(STAFF, "GET", "/callbacks").json() != []
+
+    assert demo.call(FARMER, "PATCH", f"/bookings/{booking['id']}/cancel").status_code == 200
+    assert demo.call(STAFF, "GET", "/callbacks").json() == []
+    status = demo.call(STAFF, "GET", f"/alerts/rain/status?date={DAY}").json()
+    assert status["pending"] == []
+    assert inbox(demo, FARMER, "rain")[0]["response"] == "reschedule"
+    op_msgs = inbox(demo, demo.rows("SELECT phone FROM users WHERE id = %s", booking["operator_id"])[0]["phone"], "change")
+    assert any("no longer assigned" in m["text_en"] for m in op_msgs)
+
+
+def test_closed_callback_cannot_be_updated_again(demo):
+    callback = open_callback(demo)
+    assert demo.call(STAFF, "PATCH", f"/callbacks/{callback}", {"action": "no_booking"}).status_code == 200
+    assert demo.call(STAFF, "PATCH", f"/callbacks/{callback}", {"action": "not_reachable"}).status_code == 409
+
+
+def test_diesel_cannot_be_logged_on_cancelled_booking(demo):
+    booking = demo.book(FARMER, TRACTOR).json()
+    demo.call(STAFF, "PATCH", f"/bookings/{booking['id']}/cancel")
+    entry = {"machine_id": booking["machine_id"], "booking_id": booking["id"], "litres": 5, "cost": 460}
+    assert demo.call(STAFF, "POST", "/diesel", entry).status_code == 400
+
+
+def test_field_update_guards_active_bookings(demo):
+    job = todays_booking(demo)
+    field_id = demo.rows("SELECT field_id FROM bookings WHERE id = %s", job["id"])[0]["field_id"]
+    other_village = demo.rows("SELECT id FROM villages WHERE name = 'Sanwer'")[0]["id"]
+    body = {"name": "Test", "village_id": other_village, "size": 3, "unit": "acre"}
+    assert demo.call(FARMER, "PATCH", f"/fields/{field_id}", body).status_code == 409
+
+    start(demo, job)
+    same_village = demo.rows("SELECT id FROM villages WHERE name = 'Depalpur'")[0]["id"]
+    shrink = {"name": "Test", "village_id": same_village, "size": 1, "unit": "acre"}
+    assert demo.call(FARMER, "PATCH", f"/fields/{field_id}", shrink).status_code == 409
+
+
+def test_subsidy_rejects_interest_and_reports_subsidies_received(demo):
+    bad = {"type": "subsidy", "title": "S", "amount": 1000, "interest_part": 10, "due_date": str(DAY)}
+    assert demo.call(OWNER, "POST", "/finances", bad).status_code == 400
+    sub_id = demo.rows("SELECT id FROM finances WHERE type = 'subsidy' LIMIT 1")[0]["id"]
+    assert demo.call(OWNER, "PATCH", f"/finances/{sub_id}", {"status": "received"}).status_code == 200
+    pnl = demo.call(OWNER, "GET", "/reports?period=today").json()["pnl"]
+    assert pnl["subsidies_received"] == 640000
+    assert pnl["income"] == 0
+
+
+def test_tools_summary_damage_collected_tracks_actual_payment(demo):
+    rental = demo.call(STAFF, "GET", "/tools").json()["rentals"][0]["rental_id"]
+    bill = demo.call(
+        STAFF, "POST", f"/tools/rentals/{rental}/checkin",
+        {"condition_in": "Cracked", "damage_fee": 500},
+    ).json()["bill"]
+    assert demo.call(OWNER, "GET", "/reports?period=today").json()["tools_summary"]["damage_collected"] == 0
+    demo.call(STAFF, "POST", "/payments", {"bill_id": bill["id"], "amount": 1000, "mode": "upi"})
+    assert demo.call(OWNER, "GET", "/reports?period=today").json()["tools_summary"]["damage_collected"] == 500
+
+
+def test_receive_sms_keeps_incoming_row_even_if_handler_raises(demo, monkeypatch):
+    def boom(*args):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("services.sms.handle", boom)
+    with pytest.raises(RuntimeError):
+        receive_sms("err-1", FARMER, "BOOK ROTA 20-06")
+    saved = demo.rows("SELECT direction, text FROM sms_messages WHERE gateway_message_id = 'err-1'")
+    assert saved == [{"direction": "in", "text": "BOOK ROTA 20-06"}]

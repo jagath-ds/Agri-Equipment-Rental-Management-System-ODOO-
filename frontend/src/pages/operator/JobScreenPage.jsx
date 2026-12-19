@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -13,12 +13,14 @@ import {
   Tractor,
 } from 'lucide-react';
 import { API_PATHS } from '@/api/config';
-import { endJob, pauseJob, resumeJob, startJob } from '@/api/operator';
+import { endJob, pauseJob, resumeJob, startJob, uploadJobPhoto } from '@/api/operator';
 import { useApiQuery } from '@/hooks/useApiQuery';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/hooks/useToast';
 import { useI18n } from '@/i18n';
+import { machineName, villageName } from '@/lib/names';
 import { ActionGuard } from '@/components/shared/ActionGuard';
+import { FormDialog } from '@/components/shared/FormDialog';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { NetworkErrorState, NotFoundState } from '@/components/feedback/ErrorState';
 import { PageSkeleton } from '@/components/feedback/LoadingSkeleton';
@@ -44,35 +46,84 @@ export function JobScreenPage() {
   const queryClient = useQueryClient();
   const { landingPath } = usePermissions();
 
-  const [startMeter, setStartMeter] = useState('120.0');
+  const [startMeter, setStartMeter] = useState('');
   const [endMeter, setEndMeter] = useState('');
   const [acresCovered, setAcresCovered] = useState('');
-  const [stuckMins, setStuckMins] = useState('0');
+  const [currentMeter, setCurrentMeter] = useState('');
   const [jobCode, setJobCode] = useState('');
-  const [photoName, setPhotoName] = useState('');
+  const [photo, setPhoto] = useState(null);
+  const [photoError, setPhotoError] = useState('');
+  const [breakdownOpen, setBreakdownOpen] = useState(false);
+  const [brokenMachine, setBrokenMachine] = useState('');
+  const [issue, setIssue] = useState('');
+  const [breakdownMeter, setBreakdownMeter] = useState('');
+  const [breakdownError, setBreakdownError] = useState('');
   const [elapsedText, setElapsedText] = useState('00:00:00');
   const [formError, setFormError] = useState('');
+  const initStartForRef = useRef(null);
+  const initAcresForRef = useRef(null);
+  const uploadedPhotoRef = useRef(null);
 
   const { data: job, isLoading, isError, error, refetch } = useApiQuery({
     queryKey: ['operator-job', id],
     path: `${API_PATHS.jobs}/${id}`,
+    refetchInterval: 8000,
   });
 
-  // Live timer synced from server started_at timestamp
+  // Reset local form state when switching between /jobs/:id routes
   useEffect(() => {
-    if (!job?.started_at || job.status !== 'in_progress') return undefined;
+    setStartMeter('');
+    setEndMeter('');
+    setAcresCovered('');
+    setCurrentMeter('');
+    setJobCode('');
+    setPhoto(null);
+    setPhotoError('');
+    setBreakdownOpen(false);
+    setBrokenMachine('');
+    setIssue('');
+    setBreakdownMeter('');
+    setBreakdownError('');
+    setElapsedText('00:00:00');
+    setFormError('');
+    initStartForRef.current = null;
+    initAcresForRef.current = null;
+    uploadedPhotoRef.current = null;
+  }, [id]);
+
+  // Live timer synced from server started_at timestamp (freeze at paused_at when paused)
+  useEffect(() => {
+    if (!job?.started_at) {
+      setElapsedText('00:00:00');
+      return undefined;
+    }
+    const formatBetween = (endMs) => {
+      const sec = Math.max(0, Math.floor((endMs - new Date(job.started_at).getTime()) / 1000));
+      const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+      const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${h}:${m}:${s}`;
+    };
+    if (job.status === 'paused' && job.paused_at) {
+      setElapsedText(formatBetween(new Date(job.paused_at).getTime()));
+      return undefined;
+    }
+    if (job.status !== 'in_progress') return undefined;
     setElapsedText(formatElapsed(job.started_at));
     const timer = window.setInterval(() => setElapsedText(formatElapsed(job.started_at)), 1000);
     return () => window.clearInterval(timer);
-  }, [job?.started_at, job?.status]);
+  }, [job?.started_at, job?.status, job?.paused_at]);
 
   useEffect(() => {
-    if (job) {
-      if (!acresCovered && job.acres) setAcresCovered(String(job.acres));
-      if (!endMeter && job.start_meter !== null && job.start_meter !== undefined) {
-        setEndMeter(String(job.start_meter));
-      }
-      if (job.stuck_minutes !== undefined) setStuckMins(String(job.stuck_minutes));
+    if (!job) return;
+    const isBroken = job.status === 'paused' && job.pause_reason === 'breakdown';
+    if (job.acres && !isBroken && initAcresForRef.current !== job.booking_id) {
+      initAcresForRef.current = job.booking_id;
+      setAcresCovered(String(job.acres));
+    }
+    if (job.status === 'booked' && initStartForRef.current !== job.booking_id) {
+      initStartForRef.current = job.booking_id;
+      setStartMeter(String(job.engine_hours));
     }
   }, [job]);
 
@@ -80,13 +131,23 @@ export function JobScreenPage() {
     queryClient.invalidateQueries({ queryKey: ['operator-job', id] });
     queryClient.invalidateQueries({ queryKey: ['operator-jobs'] });
     queryClient.invalidateQueries({ queryKey: ['bookings'] });
+    queryClient.invalidateQueries({ queryKey: ['booking', id] });
+    queryClient.invalidateQueries({ queryKey: ['job-photo', id] });
     queryClient.invalidateQueries({ queryKey: ['bills'] });
     queryClient.invalidateQueries({ queryKey: ['machines'] });
+    queryClient.invalidateQueries({ queryKey: ['repairs'] });
+    queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    queryClient.invalidateQueries({ queryKey: ['callbacks'] });
+    queryClient.invalidateQueries({ queryKey: ['availability'] });
+    queryClient.invalidateQueries({ queryKey: ['owner-report'] });
+    queryClient.invalidateQueries({ queryKey: ['village-dues'] });
+    queryClient.invalidateQueries({ queryKey: ['system-status'] });
   };
 
   const startMutation = useMutation({
     mutationFn: (payload) => startJob(id, payload),
     onSuccess: () => {
+      setFormError('');
       invalidate();
       pushToast({ variant: 'success', title: t('operator.job.startedToast') });
     },
@@ -94,17 +155,29 @@ export function JobScreenPage() {
   });
 
   const pauseMutation = useMutation({
-    mutationFn: (reason) => pauseJob(id, { reason }),
-    onSuccess: () => {
+    mutationFn: (payload) => pauseJob(id, payload),
+    onSuccess: (result) => {
+      if (result.reason === 'breakdown') setAcresCovered('');
+      setBreakdownOpen(false);
+      setIssue('');
+      setBreakdownMeter('');
+      setBreakdownError('');
+      setFormError('');
+      setCurrentMeter('');
       invalidate();
       pushToast({ variant: 'warning', title: t('operator.job.pausedToast') });
     },
-    onError: (err) => setFormError(err.message),
+    onError: (err) => {
+      if (breakdownOpen) setBreakdownError(err.message);
+      else setFormError(err.message);
+    },
   });
 
   const resumeMutation = useMutation({
-    mutationFn: () => resumeJob(id),
+    mutationFn: () => resumeJob(id, { meter_reading: Number(currentMeter) }),
     onSuccess: () => {
+      setFormError('');
+      setCurrentMeter('');
       invalidate();
       pushToast({ variant: 'success', title: t('operator.job.resumedToast') });
     },
@@ -112,9 +185,18 @@ export function JobScreenPage() {
   });
 
   const endMutation = useMutation({
-    mutationFn: (payload) => endJob(id, payload),
+    mutationFn: async (payload) => {
+      if (photo && uploadedPhotoRef.current !== photo) {
+        await uploadJobPhoto(id, photo);
+        uploadedPhotoRef.current = photo;
+      }
+      return endJob(id, payload);
+    },
     onSuccess: () => {
       setFormError('');
+      setPhoto(null);
+      setPhotoError('');
+      uploadedPhotoRef.current = null;
       invalidate();
       pushToast({ variant: 'success', title: t('operator.job.endedToast'), duration: 6000 });
     },
@@ -135,6 +217,8 @@ export function JobScreenPage() {
     return <NetworkErrorState message={error?.message} onRetry={() => refetch()} />;
   }
 
+  const minMeter = job.last_meter_reading ?? job.start_meter ?? 0;
+
   return (
     <div className="mx-auto max-w-xl space-y-5">
       <div>
@@ -147,9 +231,9 @@ export function JobScreenPage() {
         </Link>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">{job.farmer_name}</h1>
+            <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">{(lang === 'hi' && job.farmer_name_hi) || job.farmer_name}</h1>
             <p className="text-sm text-slate-600 dark:text-slate-400">
-              {lang === 'hi' ? job.village_name_hi : job.village_name} • {job.field_name} ({job.acres}{' '}
+              {villageName(job.village_name, lang)} • {job.field_name} ({job.acres}{' '}
               {t('operator.dayPlan.acres')})
             </p>
           </div>
@@ -157,7 +241,7 @@ export function JobScreenPage() {
         </div>
         <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 dark:text-slate-300">
           <Tractor className="h-4 w-4 text-emerald-600" />
-          {lang === 'hi' ? job.machine_type_name_hi : job.machine_type_name} ({job.machine_code}
+          {machineName(job.machine_type, lang)} ({job.machine_code}
           {job.tractor_code ? ` + ${job.tractor_code}` : ''})
         </p>
       </div>
@@ -165,6 +249,19 @@ export function JobScreenPage() {
       {formError && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300">
           {formError}
+        </div>
+      )}
+
+      {job.blocked_by && job.status !== 'done' && (
+        <div
+          role="alert"
+          className="flex gap-3 rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900 dark:border-red-900 dark:bg-red-950/60 dark:text-red-200"
+        >
+          <AlertTriangle className="h-5 w-5 shrink-0" />
+          <div>
+            <p className="font-bold">{t('operator.job.blockedTitle', { machine: job.blocked_by })}</p>
+            <p className="mt-0.5">{t(job.status === 'booked' ? 'operator.job.blockedStart' : 'operator.job.blockedResume')}</p>
+          </div>
         </div>
       )}
 
@@ -181,7 +278,7 @@ export function JobScreenPage() {
                 <Input
                   className="h-14 rounded-xl text-lg font-bold"
                   type="number"
-                  step="0.1"
+                  step="0.01"
                   value={startMeter}
                   onChange={(e) => setStartMeter(e.target.value)}
                 />
@@ -189,8 +286,8 @@ export function JobScreenPage() {
               <Button
                 size="lg"
                 className="h-14 w-full text-base font-bold"
-                disabled={startMutation.isPending}
-                onClick={() => startMutation.mutate({ start_meter: Number(startMeter) })}
+                disabled={startMutation.isPending || startMeter === '' || Boolean(job.blocked_by)}
+                onClick={() => startMutation.mutate({ meter_reading: Number(startMeter) })}
               >
                 <Play className="h-5 w-5" />
                 {t('operator.job.startBtn')}
@@ -220,14 +317,33 @@ export function JobScreenPage() {
               </div>
 
               <ActionGuard module="jobs" action="update">
+                <div>
+                  <label htmlFor="current-meter" className="mb-1 flex items-center justify-between text-xs font-medium">
+                    <span>{t('operator.job.currentMeter')}</span>
+                    <span className="text-slate-600 dark:text-slate-400">
+                      {t('operator.job.lastMeter')}: <strong>{minMeter}</strong>
+                    </span>
+                  </label>
+                  <Input
+                    id="current-meter"
+                    className="h-12 text-base font-semibold"
+                    type="number"
+                    step="0.01"
+                    min={minMeter}
+                    placeholder={String(minMeter)}
+                    value={currentMeter}
+                    onChange={(e) => setCurrentMeter(e.target.value)}
+                  />
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">{t('operator.job.currentMeterHint')}</p>
+                </div>
                 {job.status === 'in_progress' ? (
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     <Button
                       variant="warning"
                       size="lg"
                       className="h-14 w-full"
-                      disabled={pauseMutation.isPending}
-                      onClick={() => pauseMutation.mutate('stuck')}
+                      disabled={pauseMutation.isPending || currentMeter === ''}
+                      onClick={() => pauseMutation.mutate({ reason: 'stuck', meter_reading: Number(currentMeter) })}
                     >
                       <Pause className="h-5 w-5" />
                       {t('operator.job.pauseStuck')}
@@ -236,8 +352,13 @@ export function JobScreenPage() {
                       variant="danger"
                       size="lg"
                       className="h-14 w-full"
-                      disabled={pauseMutation.isPending}
-                      onClick={() => pauseMutation.mutate('breakdown')}
+                      disabled={pauseMutation.isPending || currentMeter === ''}
+                      onClick={() => {
+                        setBrokenMachine(job.tractor_id ? '' : String(job.machine_id));
+                        setBreakdownMeter(currentMeter);
+                        setBreakdownError('');
+                        setBreakdownOpen(true);
+                      }}
                     >
                       <AlertTriangle className="h-5 w-5" />
                       {t('operator.job.pauseBreakdown')}
@@ -247,7 +368,7 @@ export function JobScreenPage() {
                   <Button
                     size="lg"
                     className="h-14 w-full text-base font-bold"
-                    disabled={resumeMutation.isPending}
+                    disabled={resumeMutation.isPending || currentMeter === '' || Boolean(job.blocked_by)}
                     onClick={() => resumeMutation.mutate()}
                   >
                     <Play className="h-5 w-5" />
@@ -271,11 +392,9 @@ export function JobScreenPage() {
                     e.preventDefault();
                     setFormError('');
                     endMutation.mutate({
-                      end_meter: Number(endMeter),
-                      acres_covered: Number(acresCovered),
-                      stuck_minutes: Number(stuckMins || 0),
-                      job_code: jobCode,
-                      photo_name: photoName || undefined,
+                      meter_reading: Number(endMeter),
+                      actual_acres: Number(acresCovered),
+                      confirmation_code: jobCode,
                     });
                   }}
                 >
@@ -285,7 +404,9 @@ export function JobScreenPage() {
                       <Input
                         className="h-12 text-base font-semibold"
                         type="number"
-                        step="0.1"
+                        step="0.01"
+                        min={minMeter}
+                        placeholder={String(minMeter)}
                         value={endMeter}
                         onChange={(e) => setEndMeter(e.target.value)}
                         required
@@ -296,7 +417,9 @@ export function JobScreenPage() {
                       <Input
                         className="h-12 text-base font-semibold"
                         type="number"
-                        step="0.1"
+                        step="0.01"
+                        min={job.billing_unit === 'acre' && job.pause_reason !== 'breakdown' ? 0.01 : 0}
+                        max={job.acres}
                         value={acresCovered}
                         onChange={(e) => setAcresCovered(e.target.value)}
                         required
@@ -305,33 +428,62 @@ export function JobScreenPage() {
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-xs font-medium">{t('operator.job.stuckMins')}</label>
-                    <Input
-                      className="h-12 text-base"
-                      type="number"
-                      min="0"
-                      value={stuckMins}
-                      onChange={(e) => setStuckMins(e.target.value)}
-                    />
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                      {t('operator.job.meterStart')}: <strong>{job.start_meter}</strong> •{' '}
+                      {t('operator.job.lastMeter')}: <strong>{minMeter}</strong> •{' '}
+                      {t('operator.job.stuckTotal')}: <strong>{job.stuck_minutes || 0}</strong>
+                    </p>
                   </div>
 
                   {/* Camera / Photo capture */}
                   <div>
                     <label className="mb-1 block text-xs font-medium">{t('operator.job.photo')}</label>
-                    <label className="flex h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 text-sm font-medium text-slate-700 hover:border-emerald-500 dark:border-slate-700 dark:text-slate-300">
-                      <Camera className="h-5 w-5 text-emerald-600" />
-                      <span>{photoName ? `${t('operator.job.photoPicked')} ${photoName}` : t('operator.job.photo')}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        capture="environment"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) setPhotoName(file.name);
-                        }}
-                      />
-                    </label>
+                    <div className="flex items-center gap-2">
+                      <label className="flex h-12 min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 px-3 text-sm font-medium text-slate-700 hover:border-emerald-500 dark:border-slate-700 dark:text-slate-300">
+                        <Camera className="h-5 w-5 shrink-0 text-emerald-600" />
+                        <span className="truncate">
+                          {photo ? `${t('operator.job.photoPicked')} ${photo.name}` : t('operator.job.photo')}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          capture="environment"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+                            if (!allowed.includes(file.type)) {
+                              setPhotoError('Use a JPG, PNG, or WEBP photo.');
+                              return;
+                            }
+                            if (file.size > 10 * 1024 * 1024) {
+                              setPhotoError('Photo must be 10 MB or smaller.');
+                              return;
+                            }
+                            setPhotoError('');
+                            uploadedPhotoRef.current = null;
+                            setPhoto(file);
+                          }}
+                        />
+                      </label>
+                      {photo && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setPhoto(null);
+                            setPhotoError('');
+                            uploadedPhotoRef.current = null;
+                          }}
+                        >
+                          {t('dialog.cancel')}
+                        </Button>
+                      )}
+                    </div>
+                    {photoError && <p className="mt-1 text-xs text-red-700 dark:text-red-400">{photoError}</p>}
                   </div>
 
                   <div>
@@ -363,6 +515,73 @@ export function JobScreenPage() {
           </ActionGuard>
         </>
       )}
+
+      <FormDialog
+        open={breakdownOpen}
+        title={t('operator.breakdown.title')}
+        description={t('operator.breakdown.subtitle')}
+        onClose={() => {
+          setBreakdownOpen(false);
+          setBreakdownError('');
+        }}
+        submitLabel={t('operator.breakdown.submitBtn')}
+        submitting={pauseMutation.isPending}
+        onSubmit={() =>
+          pauseMutation.mutate({
+            reason: 'breakdown',
+            machine_id: Number(brokenMachine),
+            meter_reading: Number(breakdownMeter),
+            issue: issue.trim(),
+          })
+        }
+      >
+        {breakdownError && <p className="text-sm text-red-700 dark:text-red-400">{breakdownError}</p>}
+        <div>
+          <label htmlFor="breakdown-meter" className="mb-1.5 block text-sm font-medium">
+            {t('operator.job.currentMeter')}
+          </label>
+          <Input
+            id="breakdown-meter"
+            className="h-12 text-base font-semibold"
+            type="number"
+            step="0.01"
+            min={minMeter}
+            placeholder={String(minMeter)}
+            value={breakdownMeter}
+            onChange={(e) => setBreakdownMeter(e.target.value)}
+            required
+          />
+        </div>
+        <div>
+          <label htmlFor="broken-machine" className="mb-1.5 block text-sm font-medium">
+            {t('operator.breakdown.machine')}
+          </label>
+          <select
+            id="broken-machine"
+            value={brokenMachine}
+            onChange={(e) => setBrokenMachine(e.target.value)}
+            className="focus-ring h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+            required
+          >
+            <option value="">{t('operator.breakdown.choose')}</option>
+            <option value={job.machine_id}>{job.machine_code}</option>
+            {job.tractor_id && <option value={job.tractor_id}>{job.tractor_code}</option>}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="breakdown-issue" className="mb-1.5 block text-sm font-medium">
+            {t('operator.breakdown.issue')}
+          </label>
+          <Input
+            id="breakdown-issue"
+            className="h-12 text-base"
+            value={issue}
+            onChange={(e) => setIssue(e.target.value)}
+            placeholder={t('operator.breakdown.issuePlaceholder')}
+            required
+          />
+        </div>
+      </FormDialog>
 
       {/* DONE summary (no prices exposed) */}
       {job.status === 'done' && (

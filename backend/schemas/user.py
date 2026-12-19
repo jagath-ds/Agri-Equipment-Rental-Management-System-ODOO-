@@ -37,6 +37,24 @@ class UserUpdate(BaseModel):
     is_active: bool = None
 
 
+class LeaveUpdate(BaseModel):
+    on_leave: bool
+
+
+class OperatorOut(BaseModel):
+    id: int
+    name: str
+    name_hi: str | None
+    village: str | None
+    on_leave: bool
+
+
+class LeaveResult(OperatorOut):
+    moved_jobs: int = 0
+    jobs_left: int = 0
+    left_booking_ids: list[int] = []
+
+
 class PasswordReset(BaseModel):
     password: NewPassword
 

@@ -32,7 +32,11 @@ export function DataTable({
       if (filterField && filterValue && String(row[filterField]) !== filterValue) return false;
       if (!q) return true;
       const keys = searchableKeys.length ? searchableKeys : columns.map((c) => c.key).filter(Boolean);
-      return keys.some((k) => String(row[k] ?? '').toLowerCase().includes(q));
+      return keys.some((k) => {
+        const value = row[k] ?? '';
+        const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
+        return text.toLowerCase().includes(q);
+      });
     });
   }, [rows, query, filterValue, filterField, searchableKeys, columns]);
 

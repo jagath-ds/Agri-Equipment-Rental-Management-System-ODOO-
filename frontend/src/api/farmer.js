@@ -17,7 +17,7 @@ export function fetchFields() {
   return apiRequest(API_PATHS.fields);
 }
 
-/** Creates a field; backend converts bigha -> acres when input_unit is 'bigha'. */
+/** Creates a field; backend converts bigha -> acres when unit is 'bigha'. */
 export function createField(payload) {
   return apiRequest(API_PATHS.fields, { method: 'POST', body: payload });
 }
@@ -32,9 +32,16 @@ export function deleteField(id) {
   return apiRequest(`${API_PATHS.fields}/${id}`, { method: 'DELETE' });
 }
 
-/** Queries free time slots from the backend for a machine type, field, and date. */
-export function fetchAvailableSlots(params) {
-  return apiRequest(API_PATHS.slots, { method: 'GET', params });
+export function fetchFreeTimes(params) {
+  return apiRequest(API_PATHS.availability, { params });
+}
+
+export function checkTime(params) {
+  return apiRequest(`${API_PATHS.availability}/check`, { params });
+}
+
+export function moveBooking(id) {
+  return apiRequest(`${API_PATHS.bookings}/${id}/move`, { method: 'PATCH' });
 }
 
 /** Lists bookings scoped by DB permissions (own for farmer, all for staff/owner). */
@@ -54,12 +61,16 @@ export function createBooking(payload) {
 
 /** Reschedules an existing booking to a new slot; throws ApiError(409) on conflict. */
 export function rescheduleBooking(id, payload) {
-  return apiRequest(`${API_PATHS.bookings}/${id}/reschedule`, { method: 'POST', body: payload });
+  return apiRequest(`${API_PATHS.bookings}/${id}/reschedule`, { method: 'PATCH', body: payload });
 }
 
 /** Cancels an upcoming booking. */
-export function cancelBooking(id, payload = {}) {
-  return apiRequest(`${API_PATHS.bookings}/${id}/cancel`, { method: 'POST', body: payload });
+export function cancelBooking(id) {
+  return apiRequest(`${API_PATHS.bookings}/${id}/cancel`, { method: 'PATCH' });
+}
+
+export function fetchJobPhoto(id) {
+  return apiRequest(`${API_PATHS.bookings}/${id}/photo`, { asBlob: true });
 }
 
 /** Lists notifications scoped to the current user (Hindi + English). */
@@ -69,13 +80,13 @@ export function fetchNotifications() {
 
 /** Marks a notification as read. */
 export function markNotificationRead(id) {
-  return apiRequest(`${API_PATHS.notifications}/${id}/read`, { method: 'POST' });
+  return apiRequest(`${API_PATHS.notifications}/${id}/read`, { method: 'PATCH' });
 }
 
 /** Submits a farmer's Keep / Reschedule / Cancel response to a rain/conflict/repair alert. */
 export function respondToNotification(id, response) {
   return apiRequest(`${API_PATHS.notifications}/${id}/respond`, {
-    method: 'POST',
+    method: 'PATCH',
     body: { response },
   });
 }

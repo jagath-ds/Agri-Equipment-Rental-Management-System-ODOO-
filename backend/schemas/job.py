@@ -14,6 +14,8 @@ class JobStart(BaseModel):
 class JobPause(BaseModel):
     reason: Literal["stuck", "breakdown"]
     meter_reading: NotNegative | None = None
+    machine_id: int | None = None
+    issue: str | None = Field(default=None, max_length=2000)
 
 
 class JobResume(BaseModel):

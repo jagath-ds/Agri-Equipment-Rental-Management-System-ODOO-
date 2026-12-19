@@ -6,6 +6,8 @@ import tailwindcss from '@tailwindcss/vite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+const proxy = { '/api': process.env.API_PROXY_TARGET || 'http://127.0.0.1:8000' };
+
 // Vite config with React, Tailwind v4, LAN host exposure, and @ path alias
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -17,6 +19,10 @@ export default defineConfig({
   server: {
     host: true,
     port: 5173,
+    proxy,
+  },
+  preview: {
+    proxy,
   },
   build: {
     rollupOptions: {

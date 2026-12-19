@@ -4,8 +4,10 @@ import { MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import { API_PATHS } from '@/api/config';
 import { createField, deleteField, updateField } from '@/api/farmer';
 import { useApiQuery } from '@/hooks/useApiQuery';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/hooks/useToast';
 import { useI18n } from '@/i18n';
+import { villageName } from '@/lib/names';
 import { formatISTDate } from '@/lib/format';
 import { ActionGuard } from '@/components/shared/ActionGuard';
 import { FormDialog } from '@/components/shared/FormDialog';
@@ -16,13 +18,14 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 
-const EMPTY_FORM = { name: '', village_id: '1', input_unit: 'bigha', input_value: '' };
+const EMPTY_FORM = { farmer_id: '', name: '', village_id: '', unit: 'bigha', size: '' };
 
 // Screen for managing saved farm fields; users enter bigha or acres and the API saves in acres.
 export function FieldsPage() {
   const { t, lang } = useI18n();
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
+  const { can, isAllScope } = usePermissions();
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingField, setEditingField] = useState(null);
@@ -31,6 +34,12 @@ export function FieldsPage() {
   const { data: fields = [], isLoading, isError, error, refetch } = useApiQuery({
     queryKey: ['fields'],
     path: API_PATHS.fields,
+  });
+  const allScope = isAllScope('fields');
+  const { data: farmers = [] } = useApiQuery({
+    queryKey: ['farmers'],
+    path: API_PATHS.farmers,
+    enabled: allScope && can('farmers', 'read') && isAllScope('farmers'),
   });
   const { data: villages = [] } = useApiQuery({
     queryKey: ['villages'],
@@ -43,6 +52,8 @@ export function FieldsPage() {
       editingField ? updateField(editingField.id, payload) : createField(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['fields'] });
+      queryClient.invalidateQueries({ queryKey: ['availability'] });
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
       pushToast({ variant: 'success', title: t('fields.savedToast') });
       setDialogOpen(false);
       setEditingField(null);
@@ -57,6 +68,7 @@ export function FieldsPage() {
     mutationFn: deleteField,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['fields'] });
+      queryClient.invalidateQueries({ queryKey: ['availability'] });
       pushToast({ variant: 'success', title: t('fields.deletedToast') });
     },
     onError: (err) => {
@@ -66,7 +78,7 @@ export function FieldsPage() {
 
   const openCreate = () => {
     setEditingField(null);
-    setForm({ ...EMPTY_FORM, village_id: String(villages[0]?.id || 1) });
+    setForm({ ...EMPTY_FORM, village_id: String(villages[0]?.id || '') });
     setDialogOpen(true);
   };
 
@@ -75,8 +87,8 @@ export function FieldsPage() {
     setForm({
       name: field.name,
       village_id: String(field.village_id),
-      input_unit: 'acre',
-      input_value: String(field.acres),
+      unit: 'acre',
+      size: String(field.acres),
     });
     setDialogOpen(true);
   };
@@ -85,8 +97,9 @@ export function FieldsPage() {
     saveMutation.mutate({
       name: form.name.trim(),
       village_id: Number(form.village_id),
-      input_unit: form.input_unit,
-      input_value: Number(form.input_value),
+      unit: form.unit,
+      size: Number(form.size),
+      ...(allScope && !editingField ? { farmer_id: Number(form.farmer_id) } : {}),
     });
   };
 
@@ -142,7 +155,8 @@ export function FieldsPage() {
                     </h3>
                     <p className="mt-0.5 flex items-center gap-1 text-sm text-slate-600 dark:text-slate-400">
                       <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                      {lang === 'hi' ? field.village_name_hi || field.village_name : field.village_name}
+                      {villageName(field.village_name, lang)}
+                      {allScope && ` • ${(lang === 'hi' && field.farmer_name_hi) || field.farmer_name}`}
                     </p>
                   </div>
                   <Badge variant="emerald" className="text-sm font-semibold">
@@ -152,7 +166,7 @@ export function FieldsPage() {
 
                 <div className="flex items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800">
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {t('fields.savedNote')} • {formatISTDate(field.updated_at, lang)}
+                    {t('fields.savedNote')} • {formatISTDate(field.created_at, lang)}
                   </span>
                   <div className="flex items-center gap-1">
                     <ActionGuard module="fields" action="update">
@@ -166,7 +180,7 @@ export function FieldsPage() {
                         size="icon"
                         disabled={deleteMutation.isPending}
                         onClick={() => handleDelete(field)}
-                        aria-label="Delete field"
+                        aria-label={t('admin.delete')}
                       >
                         <Trash2 className="h-4 w-4 text-red-600" />
                       </Button>
@@ -187,6 +201,26 @@ export function FieldsPage() {
         onSubmit={handleSubmit}
         submitting={saveMutation.isPending}
       >
+        {allScope && !editingField && (
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
+              {t('staff.tools.farmer')}
+            </label>
+            <select
+              value={form.farmer_id}
+              onChange={(e) => setForm((f) => ({ ...f, farmer_id: e.target.value }))}
+              className="focus-ring h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+              required
+            >
+              <option value="">{t('book.chooseFarmer')}</option>
+              {farmers.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {(lang === 'hi' && f.name_hi) || f.name} — {f.phone}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div>
           <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
             {t('fields.fieldName')}
@@ -212,7 +246,7 @@ export function FieldsPage() {
           >
             {villages.map((v) => (
               <option key={v.id} value={v.id}>
-                {lang === 'hi' ? v.name_hi || v.name : v.name} ({v.district})
+                {villageName(v.name, lang)} ({v.district})
               </option>
             ))}
           </select>
@@ -227,9 +261,9 @@ export function FieldsPage() {
               <button
                 key={unit}
                 type="button"
-                onClick={() => setForm((f) => ({ ...f, input_unit: unit }))}
+                onClick={() => setForm((f) => ({ ...f, unit }))}
                 className={`flex h-12 cursor-pointer items-center justify-center rounded-xl border text-sm font-semibold transition ${
-                  form.input_unit === unit
+                  form.unit === unit
                     ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
                 }`}
@@ -242,15 +276,15 @@ export function FieldsPage() {
 
         <div>
           <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
-            {t('fields.area')} ({t(`fields.${form.input_unit}`)})
+            {t('fields.area')} ({t(`fields.${form.unit}`)})
           </label>
           <Input
             className="h-11"
             type="number"
-            step="0.1"
-            min="0.1"
-            value={form.input_value}
-            onChange={(e) => setForm((f) => ({ ...f, input_value: e.target.value }))}
+            step="0.01"
+            min="0.01"
+            value={form.size}
+            onChange={(e) => setForm((f) => ({ ...f, size: e.target.value }))}
             placeholder={t('fields.areaPlaceholder')}
             required
           />

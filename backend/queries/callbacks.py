@@ -1,17 +1,21 @@
 import psycopg
 
 
-def list_open_callbacks(
-    conn: psycopg.Connection, condition: str, values: list
+def list_callbacks(
+    conn: psycopg.Connection, status: str, condition: str, values: list
 ) -> list[dict]:
+    order = "ASC" if status == "open" else "DESC"
     sql = f"""
-        SELECT id, phone, farmer_id, note, tries, status, booking_id, created_by, created_at
+        SELECT callbacks.id, callbacks.phone, callbacks.farmer_id, users.name AS farmer_name,
+               users.name_hi AS farmer_name_hi, callbacks.note, callbacks.tries,
+               callbacks.status, callbacks.booking_id, callbacks.created_by, callbacks.created_at
         FROM callbacks
-        WHERE status = 'open' AND {condition}
-        ORDER BY created_at ASC
+        LEFT JOIN users ON users.id = callbacks.farmer_id
+        WHERE callbacks.status = %s AND {condition}
+        ORDER BY callbacks.created_at {order}, callbacks.id {order}
     """
     with conn.cursor() as cur:
-        cur.execute(sql, values)
+        cur.execute(sql, [status, *values])
         return cur.fetchall()
 
 
@@ -77,6 +81,18 @@ def has_open_callback(conn: psycopg.Connection, farmer_id: int, note: str) -> bo
     with conn.cursor() as cur:
         cur.execute(sql, (farmer_id, note))
         return cur.fetchone() is not None
+
+
+def find_open_by_note(conn: psycopg.Connection, farmer_id: int, note: str) -> list[int]:
+    sql = """
+        SELECT id FROM callbacks
+        WHERE farmer_id = %s AND note = %s AND status = 'open'
+        ORDER BY id
+        FOR NO KEY UPDATE
+    """
+    with conn.cursor() as cur:
+        cur.execute(sql, (farmer_id, note))
+        return [row["id"] for row in cur.fetchall()]
 
 
 def close_with_booking(

@@ -5,9 +5,12 @@ import psycopg
 from config import IST
 from queries import bookings as bookings_q
 
-WORK_START_HOUR = 6
-WORK_END_HOUR = 20
+WORK_START = time(6, 0)
+WORK_END = time(19, 30)
+MIN_DURATION = timedelta(minutes=30)
 TRAVEL_GAP = timedelta(minutes=30)
+WINDOW_STEP = timedelta(minutes=15)
+DAYS_TO_SEARCH = 3
 
 
 def ensure_ist(dt: datetime) -> datetime:
@@ -50,6 +53,70 @@ def _has_conflict(
     return False
 
 
+def working_hours(day: date) -> tuple[datetime, datetime]:
+    return (
+        datetime.combine(day, WORK_START, tzinfo=IST),
+        datetime.combine(day, WORK_END, tzinfo=IST),
+    )
+
+
+def load_resources(
+    conn: psycopg.Connection,
+    machine_type_id: int,
+    win_start: datetime,
+    win_end: datetime,
+    exclude_booking_id: int | None = None,
+) -> dict | None:
+    m_type = bookings_q.get_machine_type(conn, machine_type_id)
+    if not m_type or m_type["is_small_tool"]:
+        return None
+    return {
+        "needs_tractor": m_type["needs_tractor"],
+        "machines": bookings_q.get_eligible_machines(conn, machine_type_id),
+        "tractors": bookings_q.get_eligible_tractors(conn) if m_type["needs_tractor"] else [],
+        "operators": bookings_q.get_eligible_operators(conn),
+        "bookings": bookings_q.get_active_bookings_in_window(
+            conn, win_start - TRAVEL_GAP, win_end + TRAVEL_GAP, exclude_booking_id
+        ),
+    }
+
+
+def pick_operator(
+    operators: list[dict], bookings: list[dict], village_id: int, start_at: datetime, end_at: datetime
+) -> int | None:
+    for operator in operators:
+        if not _has_conflict(bookings, start_at, end_at, village_id, operator_id=operator["id"]):
+            return operator["id"]
+    return None
+
+
+def pick_resources(
+    resources: dict,
+    village_id: int,
+    start_at: datetime,
+    end_at: datetime,
+    preferred: tuple = (None, None, None),
+) -> tuple[int, int | None, int] | None:
+    """Return (machine_id, tractor_id, operator_id) if a free combination exists."""
+
+    def first_free(rows, wanted, key, skip=None):
+        for row in sorted(rows, key=lambda row: row["id"] != wanted):
+            if row["id"] != skip and not _has_conflict(
+                resources["bookings"], start_at, end_at, village_id, **{key: row["id"]}
+            ):
+                return row["id"]
+        return None
+
+    machine_id = first_free(resources["machines"], preferred[0], "machine_id")
+    operator_id = first_free(resources["operators"], preferred[2], "operator_id")
+    if machine_id is None or operator_id is None:
+        return None
+    if not resources["needs_tractor"]:
+        return machine_id, None, operator_id
+    tractor_id = first_free(resources["tractors"], preferred[1], "machine_id", skip=machine_id)
+    return (machine_id, tractor_id, operator_id) if tractor_id is not None else None
+
+
 def find_candidate_resources(
     conn: psycopg.Connection,
     machine_type_id: int,
@@ -57,66 +124,14 @@ def find_candidate_resources(
     start_at: datetime,
     end_at: datetime,
     exclude_booking_id: int | None = None,
+    preferred: tuple = (None, None, None),
 ) -> tuple[int, int | None, int] | None:
-    """Return (machine_id, tractor_id, operator_id) if a free combination exists."""
     start_at = ensure_ist(start_at)
     end_at = ensure_ist(end_at)
-
-    m_type = bookings_q.get_machine_type(conn, machine_type_id)
-    if not m_type or m_type["is_small_tool"]:
+    resources = load_resources(conn, machine_type_id, start_at, end_at, exclude_booking_id)
+    if resources is None:
         return None
-
-    machines = bookings_q.get_eligible_machines(conn, machine_type_id)
-    if not machines:
-        return None
-
-    tractors: list[dict] = []
-    if m_type["needs_tractor"]:
-        tractors = bookings_q.get_eligible_tractors(conn)
-        if not tractors:
-            return None
-
-    operators = bookings_q.get_eligible_operators(conn)
-    if not operators:
-        return None
-
-    bookings = bookings_q.get_active_bookings_in_window(
-        conn,
-        start_at - TRAVEL_GAP,
-        end_at + TRAVEL_GAP,
-        exclude_booking_id=exclude_booking_id,
-    )
-
-    free_machine = next(
-        (m for m in machines if not _has_conflict(bookings, start_at, end_at, target_village_id, machine_id=m["id"])),
-        None,
-    )
-    if not free_machine:
-        return None
-
-    free_tractor_id: int | None = None
-    if m_type["needs_tractor"]:
-        free_tractor = next(
-            (
-                t
-                for t in tractors
-                if t["id"] != free_machine["id"]
-                and not _has_conflict(bookings, start_at, end_at, target_village_id, machine_id=t["id"])
-            ),
-            None,
-        )
-        if not free_tractor:
-            return None
-        free_tractor_id = free_tractor["id"]
-
-    free_operator = next(
-        (op for op in operators if not _has_conflict(bookings, start_at, end_at, target_village_id, operator_id=op["id"])),
-        None,
-    )
-    if not free_operator:
-        return None
-
-    return free_machine["id"], free_tractor_id, free_operator["id"]
+    return pick_resources(resources, target_village_id, start_at, end_at, preferred)
 
 
 def find_available_slots(
@@ -126,37 +141,64 @@ def find_available_slots(
     target_date: date,
     duration_hours: int,
     step_minutes: int = 60,
+    exclude_booking_id: int | None = None,
 ) -> list[dict]:
     field = bookings_q.get_field_by_id(conn, field_id)
-    if not field or duration_hours <= 0:
+    opens_at, closes_at = working_hours(target_date)
+    resources = load_resources(
+        conn, machine_type_id, opens_at, closes_at, exclude_booking_id
+    )
+    if not field or not resources or duration_hours <= 0:
         return []
 
     slots: list[dict] = []
-    cursor = datetime.combine(target_date, time(WORK_START_HOUR, 0), tzinfo=IST)
-    day_end = datetime.combine(target_date, time(WORK_END_HOUR, 0), tzinfo=IST)
     duration = timedelta(hours=duration_hours)
-    step = timedelta(minutes=step_minutes)
     now = datetime.now(IST)
-
-    while cursor + duration <= day_end:
-        slot_end = cursor + duration
-        candidate = None
+    cursor = opens_at
+    while cursor + duration <= closes_at:
+        found = None
         if cursor > now:
-            candidate = find_candidate_resources(conn, machine_type_id, field["village_id"], cursor, slot_end)
-        if candidate is not None:
-            machine_id, tractor_id, operator_id = candidate
+            found = pick_resources(resources, field["village_id"], cursor, cursor + duration)
+        if found:
+            machine_id, tractor_id, operator_id = found
             slots.append(
                 {
                     "start_at": cursor,
-                    "end_at": slot_end,
+                    "end_at": cursor + duration,
                     "machine_id": machine_id,
                     "tractor_id": tractor_id,
                     "operator_id": operator_id,
                 }
             )
-        cursor += step
-
+        cursor += timedelta(minutes=step_minutes)
     return slots
+
+
+def find_free_windows(
+    conn: psycopg.Connection,
+    machine_type_id: int,
+    field_id: int,
+    target_date: date,
+    exclude_booking_id: int | None = None,
+) -> list[dict]:
+    field = bookings_q.get_field_by_id(conn, field_id)
+    opens_at, closes_at = working_hours(target_date)
+    resources = load_resources(conn, machine_type_id, opens_at, closes_at, exclude_booking_id)
+    if not field or not resources:
+        return []
+
+    windows: list[dict] = []
+    now = datetime.now(IST)
+    cursor = opens_at
+    while cursor < closes_at:
+        step_end = cursor + WINDOW_STEP
+        if cursor > now and pick_resources(resources, field["village_id"], cursor, step_end):
+            if windows and windows[-1]["end_at"] == cursor:
+                windows[-1]["end_at"] = step_end
+            else:
+                windows.append({"start_at": cursor, "end_at": step_end})
+        cursor = step_end
+    return [w for w in windows if w["end_at"] - w["start_at"] >= MIN_DURATION]
 
 
 def lock_and_verify_resources(
@@ -202,12 +244,23 @@ def find_next_free_slot(
     machine_type_id: int,
     field_id: int,
     after_dt: datetime,
-    duration_hours: int,
+    duration: timedelta,
+    exclude_booking_id: int | None = None,
 ) -> dict | None:
-    after_dt = ensure_ist(after_dt)
-    for offset in range(3):
-        day = after_dt.date() + timedelta(days=offset)
-        for slot in find_available_slots(conn, machine_type_id, field_id, day, duration_hours):
-            if slot["start_at"] >= after_dt:
-                return {"start_at": slot["start_at"].isoformat(), "end_at": slot["end_at"].isoformat()}
+    after_dt = max(ensure_ist(after_dt), datetime.now(IST))
+    field = bookings_q.get_field_by_id(conn, field_id)
+    for offset in range(DAYS_TO_SEARCH):
+        opens_at, closes_at = working_hours(after_dt.date() + timedelta(days=offset))
+        resources = load_resources(conn, machine_type_id, opens_at, closes_at, exclude_booking_id)
+        if not field or not resources:
+            return None
+        cursor = opens_at
+        while cursor + duration <= closes_at:
+            if cursor >= after_dt and pick_resources(
+                resources, field["village_id"], cursor, cursor + duration
+            ):
+                return {
+                    "start_at": cursor.isoformat(), "end_at": (cursor + duration).isoformat()
+                }
+            cursor += WINDOW_STEP
     return None

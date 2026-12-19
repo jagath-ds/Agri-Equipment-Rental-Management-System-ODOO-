@@ -6,7 +6,6 @@ import { AppLayout } from '@/layout/AppLayout';
 import { RouteGuard } from '@/components/RouteGuard';
 import { PageSkeleton } from '@/components/feedback/LoadingSkeleton';
 import { LoginPage } from '@/pages/login/LoginPage';
-import { PhasePlaceholderPage } from '@/pages/PhasePlaceholderPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { FieldsPage } from '@/pages/farmer/FieldsPage';
 import { BookMachinePage } from '@/pages/farmer/BookMachinePage';
@@ -27,6 +26,7 @@ import { DieselPage } from '@/pages/operator/DieselPage';
 import { BreakdownPage } from '@/pages/operator/BreakdownPage';
 import { OwnerDashboardPage } from '@/pages/owner/OwnerDashboardPage';
 import { FinancesPage } from '@/pages/owner/FinancesPage';
+import { SetupPage } from '@/pages/admin/SetupPage';
 import { UsersPage } from '@/pages/admin/UsersPage';
 import { PermissionsGridPage } from '@/pages/admin/PermissionsGridPage';
 import { LogsViewerPage } from '@/pages/admin/LogsViewerPage';
@@ -131,7 +131,7 @@ export function App() {
         <Route
           path="/farmers"
           element={
-            <RouteGuard module="farmers">
+            <RouteGuard module="farmers" requireAllScope>
               <FarmersPage />
             </RouteGuard>
           }
@@ -139,7 +139,7 @@ export function App() {
         <Route
           path="/machines"
           element={
-            <RouteGuard module="machines">
+            <RouteGuard module="machines" requireAllScope>
               <MachinesPage />
             </RouteGuard>
           }
@@ -147,7 +147,7 @@ export function App() {
         <Route
           path="/tools"
           element={
-            <RouteGuard module="tools">
+            <RouteGuard module="tools" requireAllScope>
               <ToolsCounterPage />
             </RouteGuard>
           }
@@ -155,7 +155,7 @@ export function App() {
         <Route
           path="/payments"
           element={
-            <RouteGuard module="payments">
+            <RouteGuard module="payments" requireAllScope>
               <BillingDeskPage />
             </RouteGuard>
           }
@@ -199,7 +199,7 @@ export function App() {
         <Route
           path="/dashboard"
           element={
-            <RouteGuard module="reports">
+            <RouteGuard module="reports" requireAllScope>
               <OwnerDashboardPage />
             </RouteGuard>
           }
@@ -207,7 +207,7 @@ export function App() {
         <Route
           path="/finances"
           element={
-            <RouteGuard module="finances">
+            <RouteGuard module="finances" requireAllScope>
               <FinancesPage />
             </RouteGuard>
           }
@@ -215,15 +215,23 @@ export function App() {
         <Route
           path="/admin/users"
           element={
-            <RouteGuard module="users">
+            <RouteGuard module="users" requireAllScope>
               <UsersPage />
+            </RouteGuard>
+          }
+        />
+        <Route
+          path="/admin/setup"
+          element={
+            <RouteGuard module="machines" requireAction="create" requireAllScope>
+              <SetupPage />
             </RouteGuard>
           }
         />
         <Route
           path="/admin/permissions"
           element={
-            <RouteGuard module="permissions">
+            <RouteGuard module="permissions" requireAllScope>
               <PermissionsGridPage />
             </RouteGuard>
           }
@@ -231,7 +239,7 @@ export function App() {
         <Route
           path="/admin/logs"
           element={
-            <RouteGuard module="logs">
+            <RouteGuard module="logs" requireAllScope>
               <LogsViewerPage />
             </RouteGuard>
           }

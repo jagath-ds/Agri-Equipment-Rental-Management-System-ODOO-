@@ -47,7 +47,7 @@ def test_a_taken_slot_is_refused_with_the_next_free_one(demo):
     assert refused.status_code == 409
     body = refused.json()
     assert body["detail"] == "Slot already taken"
-    assert body["next_free_slot"]["start_at"] == f"{DAY}T11:00:00+05:30"
+    assert body["next_free_slot"]["start_at"] == f"{DAY}T10:30:00+05:30"
     assert demo.book(OTHER, "Combine Harvester", hour=11).status_code == 201
 
 
@@ -96,7 +96,7 @@ def test_only_future_slots_are_offered(demo):
     field = demo.rows("SELECT id FROM fields WHERE farmer_id = %s", demo.people[FARMER])[0]["id"]
     query = f"machine_type_id={demo.types['Seed Drill']}&field_id={field}"
     path = f"/availability?{query}&date="
-    assert len(demo.call(FARMER, "GET", f"{path}{DAY}").json()["slots"]) == 13
+    assert len(demo.call(FARMER, "GET", f"{path}{DAY}").json()["slots"]) == 12
 
     now = datetime.now(IST)
     today = demo.call(FARMER, "GET", f"{path}{now.date()}").json()["slots"]

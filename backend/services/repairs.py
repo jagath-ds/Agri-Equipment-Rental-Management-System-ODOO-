@@ -1,7 +1,11 @@
 from dataclasses import replace
+from datetime import datetime
 
+from config import IST
 from core.audit import log_action
 from core.errors import Conflict, InvalidInput, NotFound, rule_errors_as
+from queries import jobs as jobs_q
+from queries import notifications as notifications_q
 from queries import repairs as repairs_q
 from rules.machine_maintenance import (
     RepairRecord,
@@ -53,6 +57,29 @@ def find_related_booking(affected, operator_id, booking_id):
     raise NotFound("No matching job was found for this machine")
 
 
+def open_breakdown(conn, user, machine, booking_id, issue, cost, reported_at):
+    running = repairs_q.find_running_jobs(conn, machine["id"])
+    related_id = booking_id if booking_id is not None else (running[0]["id"] if running else None)
+    repair_id = repairs_q.insert_repair(
+        conn, machine["id"], related_id, "breakdown", issue, cost, user["id"], reported_at
+    )
+    repairs_q.set_machine_status(conn, machine["id"], "in_repair")
+    jobs_q.stop_for_breakdown(conn, [job["id"] for job in running], datetime.now(IST))
+    messages = trigger_repair_alerts(conn, machine, issue)
+    details = {"machine_id": machine["id"], "type": "breakdown", "issue": issue}
+    log_action(conn, user, "repairs", repair_id, "create", details)
+    return repairs_q.find_repair(conn, repair_id), messages
+
+
+def tell_waiting_operators(conn, machine):
+    for job in repairs_q.find_running_jobs(conn, machine["id"]):
+        notifications_q.insert_notification(
+            conn, job["operator_id"], job["id"], "change",
+            f"मशीन {machine['code']} ठीक हो गई। आप काम फिर शुरू कर सकते हैं।",
+            f"Machine {machine['code']} is repaired. You can resume your job.",
+        )
+
+
 def report_machine_breakdown(conn, user, operator_id, data):
     reported_at = choose_entry_time(data.reported_at, operator_id is not None)
     cost = data.cost if operator_id is None else 0
@@ -67,15 +94,9 @@ def report_machine_breakdown(conn, user, operator_id, data):
                 maintenance_state(machine, 0), "new", data.issue, reported_at, booking_id
             )
 
-        repair_id = repairs_q.insert_repair(
-            conn, data.machine_id, booking_id, "breakdown", data.issue.strip(), cost,
-            user["id"], reported_at,
+        repair, messages = open_breakdown(
+            conn, user, machine, booking_id, data.issue.strip(), cost, reported_at
         )
-        repairs_q.set_machine_status(conn, data.machine_id, "in_repair")
-        messages = trigger_repair_alerts(conn, machine, data.issue.strip())
-        details = {"machine_id": data.machine_id, "type": "breakdown", "issue": data.issue}
-        log_action(conn, user, "repairs", repair_id, "create", details)
-        repair = repairs_q.find_repair(conn, repair_id)
     return {**repair, "machine_status": "in_repair", "notified_count": len(messages)}, messages
 
 
@@ -128,6 +149,8 @@ def complete_machine_repair(conn, user, reporter_id, repair_id, data):
             raise Conflict("This repair is already done")
         repairs_q.set_service_due(conn, machine["id"], state.service_due_at_hours)
         status = refresh_availability(conn, machine["id"])
+        if status != "in_repair":
+            tell_waiting_operators(conn, machine)
         changes = {"state": "done", "cost": cost, "machine_status": status}
         log_action(conn, user, "repairs", repair_id, "update", changes)
         repair = repairs_q.find_repair(conn, repair_id)

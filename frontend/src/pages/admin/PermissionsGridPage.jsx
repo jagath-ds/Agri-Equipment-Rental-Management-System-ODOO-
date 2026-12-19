@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
 
 const ROLE_ORDER = ['staff', 'farmer', 'operator', 'owner', 'admin'];
+const ADMIN_LOCKED_MODULES = new Set(['permissions', 'users']);
 
 // Live DB Roles & Permissions matrix editor (role x module C/R/U/D + all/own scope).
 export function PermissionsGridPage() {
@@ -23,6 +24,7 @@ export function PermissionsGridPage() {
 
   const [activeRole, setActiveRole] = useState('staff');
   const [draftRows, setDraftRows] = useState([]);
+  const [isDirty, setIsDirty] = useState(false);
 
   const { data, isLoading, isError, error, refetch } = useApiQuery({
     queryKey: ['permissions-matrix'],
@@ -30,14 +32,25 @@ export function PermissionsGridPage() {
   });
 
   useEffect(() => {
-    if (data?.roles?.[activeRole]) {
+    if (!isDirty && data?.roles?.[activeRole]) {
       setDraftRows(JSON.parse(JSON.stringify(data.roles[activeRole])));
     }
-  }, [data, activeRole]);
+  }, [data, activeRole, isDirty]);
+
+  const switchRole = (role) => {
+    if (role === activeRole) return;
+    if (isDirty && !window.confirm('Discard unsaved permission changes?')) return;
+    setIsDirty(false);
+    setActiveRole(role);
+    if (data?.roles?.[role]) {
+      setDraftRows(JSON.parse(JSON.stringify(data.roles[role])));
+    }
+  };
 
   const saveMutation = useMutation({
     mutationFn: () => saveRolePermissions(activeRole, draftRows),
     onSuccess: () => {
+      setIsDirty(false);
       queryClient.invalidateQueries({ queryKey: ['permissions-matrix'] });
       queryClient.invalidateQueries({ queryKey: ME_QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: ['audit-logs'] });
@@ -49,17 +62,19 @@ export function PermissionsGridPage() {
   });
 
   const toggleFlag = (moduleName, field) => {
-    // Prevent admin from locking themselves out of the permissions editor
-    if (activeRole === 'admin' && moduleName === 'permissions' && (field === 'can_read' || field === 'can_update')) {
+    if (moduleName === 'logs' && field === 'can_delete') return;
+    if (activeRole === 'admin' && ADMIN_LOCKED_MODULES.has(moduleName) && (field === 'can_read' || field === 'can_update')) {
       return;
     }
+    setIsDirty(true);
     setDraftRows((prev) =>
       prev.map((row) => (row.module === moduleName ? { ...row, [field]: !row[field] } : row))
     );
   };
 
   const changeScope = (moduleName, scope) => {
-    if (activeRole === 'admin' && moduleName === 'permissions') return;
+    if (activeRole === 'admin' && ADMIN_LOCKED_MODULES.has(moduleName)) return;
+    setIsDirty(true);
     setDraftRows((prev) =>
       prev.map((row) => (row.module === moduleName ? { ...row, scope } : row))
     );
@@ -79,7 +94,7 @@ export function PermissionsGridPage() {
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{t('admin.permsSubtitle')}</p>
         </div>
 
-        <ActionGuard module="permissions" action="update">
+        <ActionGuard module="permissions" action="update" requireAllScope>
           <Button disabled={saveMutation.isPending} onClick={() => saveMutation.mutate()}>
             {saveMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             {t('admin.savePerms')}
@@ -93,7 +108,7 @@ export function PermissionsGridPage() {
           <button
             key={rn}
             type="button"
-            onClick={() => setActiveRole(rn)}
+            onClick={() => switchRole(rn)}
             className={`cursor-pointer rounded-full px-4 py-1.5 text-sm font-semibold capitalize transition ${
               activeRole === rn
                 ? 'bg-emerald-600 text-white'
@@ -120,23 +135,28 @@ export function PermissionsGridPage() {
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {draftRows.map((row) => {
-                const locked = activeRole === 'admin' && row.module === 'permissions';
+                const locked = activeRole === 'admin' && ADMIN_LOCKED_MODULES.has(row.module);
                 return (
                   <tr key={row.module} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
                     <td className="px-4 py-2.5 font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                       {row.module}
                     </td>
-                    {['can_create', 'can_read', 'can_update', 'can_delete'].map((field) => (
-                      <td key={field} className="px-4 py-2.5 text-center">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(row[field])}
-                          disabled={locked && (field === 'can_read' || field === 'can_update')}
-                          onChange={() => toggleFlag(row.module, field)}
-                          className="h-4 w-4 cursor-pointer accent-emerald-600 disabled:opacity-50"
-                        />
-                      </td>
-                    ))}
+                    {['can_create', 'can_read', 'can_update', 'can_delete'].map((field) => {
+                      const flagLocked =
+                        (locked && (field === 'can_read' || field === 'can_update')) ||
+                        (row.module === 'logs' && field === 'can_delete');
+                      return (
+                        <td key={field} className="px-4 py-2.5 text-center">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(row[field])}
+                            disabled={flagLocked}
+                            onChange={() => toggleFlag(row.module, field)}
+                            className="h-4 w-4 cursor-pointer accent-emerald-600 disabled:opacity-50"
+                          />
+                        </td>
+                      );
+                    })}
                     <td className="px-4 py-2.5">
                       <select
                         value={row.scope}

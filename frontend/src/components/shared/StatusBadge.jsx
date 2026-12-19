@@ -13,6 +13,7 @@ const STATUS_VARIANT = {
   replied: 'emerald',
   keep: 'emerald',
   in_progress: 'amber',
+  paused: 'amber',
   busy: 'amber',
   service_due: 'amber',
   partly_paid: 'amber',

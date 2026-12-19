@@ -15,19 +15,3 @@ export function loginWithPhonePassword({ phone, password }) {
     skipAuthRedirect: true,
   });
 }
-
-/** Calls the logout endpoint (best effort). */
-export function logoutApi() {
-  return apiRequest(API_PATHS.auth.logout, {
-    method: 'POST',
-    skipAuthRedirect: true,
-  });
-}
-
-/** Returns seeded users for the dev-only login picker. */
-export function fetchDevUsers() {
-  return apiRequest(API_PATHS.auth.devUsers, {
-    method: 'GET',
-    skipAuthRedirect: true,
-  });
-}

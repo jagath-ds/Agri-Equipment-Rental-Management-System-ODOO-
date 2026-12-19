@@ -43,11 +43,15 @@ def check_service_hours(interval, due):
 
 def update_machine_type(conn, user, type_id, values):
     before = crud.get_row(conn, "machine_types", type_id)
-    if "service_interval_hours" in values:
-        had_schedule = before["service_interval_hours"] is not None
-        has_schedule = values["service_interval_hours"] is not None
-        if had_schedule != has_schedule and master_data_q.type_has_machines(conn, type_id):
-            raise Conflict("Machines of this type exist, so a schedule cannot be added or removed.")
+    if master_data_q.type_has_machines(conn, type_id):
+        if "service_interval_hours" in values:
+            had_schedule = before["service_interval_hours"] is not None
+            has_schedule = values["service_interval_hours"] is not None
+            if had_schedule != has_schedule:
+                raise Conflict("Machines of this type exist, so a schedule cannot be added or removed.")
+        for field in ("unit", "is_small_tool", "needs_tractor"):
+            if field in values and values[field] != before[field]:
+                raise Conflict(f"Machines of this type exist, so {field} cannot be changed.")
     return crud.update(conn, user, "machine_types", type_id, values)
 
 
@@ -68,6 +72,13 @@ def update_machine(conn, user, machine_id, values):
     with conn.transaction():
         repairs_q.lock_machine(conn, machine_id)
         machine = crud.get_row(conn, "machines", machine_id)
+        if "type_id" in values and values["type_id"] != machine["type_id"]:
+            if master_data_q.machine_has_active_work(conn, machine_id):
+                raise Conflict("Finish active jobs or tool rentals before changing machine type.")
+        if "engine_hours" in values and values["engine_hours"] < machine["engine_hours"]:
+            raise BadRequest("Engine hours cannot be lower than the current reading.")
+        if mark_serviced and repairs_q.count_open_work(conn, machine_id)["services"]:
+            raise Conflict("Finish the open service in Repairs first.")
         set_service_hours(conn, machine, values, mark_serviced)
         set_status(conn, {**machine, **values}, values, mark_serviced)
         updated = crud.update(conn, user, "machines", machine_id, values)
@@ -103,3 +114,7 @@ def set_status(conn, machine, values, mark_serviced):
             raise Conflict("Finish the open repair or the due service first.")
         if actual == "busy" and values["status"] == "available":
             raise Conflict("This machine is being used in a job.")
+    elif "status" not in values and ("engine_hours" in values or "service_due_at_hours" in values):
+        due = machine["service_due_at_hours"]
+        if due is not None and machine["engine_hours"] >= due:
+            values["status"] = "in_repair"

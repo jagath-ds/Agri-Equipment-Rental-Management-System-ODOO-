@@ -7,7 +7,6 @@ from queries import reports as reports_q
 from services.master_data import list_machines
 
 WORKING_HOURS_PER_DAY = 10
-IDLE_BELOW_PERCENT = 10
 
 TRUE_PL_NOTE = (
     "Cash view counts the full EMI. True profit counts only the interest, "
@@ -51,7 +50,7 @@ def add_profit(machine, days):
         "cost": cost,
         "profit": machine["income"] - cost,
         "utilization": utilization,
-        "idle": machine["hours"] == 0 or utilization < IDLE_BELOW_PERCENT,
+        "idle": machine["hours"] == 0,
     }
 
 

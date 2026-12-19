@@ -62,11 +62,14 @@ def send_all(messages):
 
 def receive_sms(message_id, sender, text):
     phone = clean_phone(sender)
-    with pool.connection() as conn, conn.transaction():
+    with pool.connection() as conn:
         farmer = users_q.find_farmer_by_phone(conn, phone)
         user_id = farmer["id"] if farmer else None
         is_new = sms_q.save_incoming(conn, message_id, phone or sender[:15], text, user_id)
         is_a_person = len(phone) == 10
-        reply = handle(conn, farmer, phone, text) if is_new and is_a_person else None
+        reply = None
+        if is_new and is_a_person:
+            with conn.transaction():
+                reply = handle(conn, farmer, phone, text)
     if reply:
         send_sms(phone, reply, user_id)

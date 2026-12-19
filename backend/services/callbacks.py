@@ -5,19 +5,28 @@ from queries import callbacks as callbacks_q
 from queries.common import insert_row
 
 
-def add_callback(conn, farmer, phone, note):
+NEW_DATE_NOTE = "Wants a new date for booking #{}"
+
+
+def add_callback(conn, farmer, phone, note, user=None):
     farmer_id = farmer["id"] if farmer else None
     callback_id = insert_row(
         conn, "callbacks", {"phone": phone, "farmer_id": farmer_id, "note": note}
     )
     if farmer:
-        log_action(conn, farmer, "callbacks", callback_id, "create", {"note": note})
+        log_action(conn, user or farmer, "callbacks", callback_id, "create", {"note": note})
 
 
 def ask_for_new_date(conn, farmer, booking_id):
-    note = f"Wants a new date for booking #{booking_id}"
+    note = NEW_DATE_NOTE.format(booking_id)
     if not callbacks_q.has_open_callback(conn, farmer["id"], note):
         add_callback(conn, farmer, farmer["phone"], note)
+
+
+def close_new_date_callback(conn, user, booking):
+    note = NEW_DATE_NOTE.format(booking["id"])
+    for callback_id in callbacks_q.find_open_by_note(conn, booking["farmer_id"], note):
+        close_callback(conn, user, callback_id, booking)
 
 
 def lock_open_callback(conn, user, callback_id):

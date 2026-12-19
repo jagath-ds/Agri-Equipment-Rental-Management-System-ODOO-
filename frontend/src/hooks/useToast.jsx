@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -21,6 +21,15 @@ const VARIANT_ICONS = {
 // Provider rendering floating toast alerts for mutations and global API errors.
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
+  const timersRef = useRef(new Set());
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach((timerId) => window.clearTimeout(timerId));
+      timers.clear();
+    };
+  }, []);
 
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -31,7 +40,11 @@ export function ToastProvider({ children }) {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       setToasts((prev) => [...prev.slice(-4), { id, title, description, variant }]);
       if (duration > 0) {
-        window.setTimeout(() => dismissToast(id), duration);
+        const timerId = window.setTimeout(() => {
+          timersRef.current.delete(timerId);
+          dismissToast(id);
+        }, duration);
+        timersRef.current.add(timerId);
       }
       return id;
     },
@@ -42,7 +55,7 @@ export function ToastProvider({ children }) {
     <ToastContext.Provider value={{ pushToast, dismissToast }}>
       {children}
       <div
-        className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-full max-w-sm flex-col gap-2 px-2 sm:px-0"
+        className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col gap-2 sm:left-auto sm:w-96"
         aria-live="polite"
       >
         {toasts.map((toast) => {

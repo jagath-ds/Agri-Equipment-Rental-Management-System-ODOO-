@@ -1,21 +1,23 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarClock, Plus, Tractor, User, XCircle } from 'lucide-react';
 import { API_PATHS } from '@/api/config';
-import { cancelBooking, rescheduleBooking } from '@/api/farmer';
+import { cancelBooking, moveBooking, rescheduleBooking } from '@/api/farmer';
 import { useApiQuery } from '@/hooks/useApiQuery';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useTimeCheck } from '@/hooks/useTimeCheck';
 import { useToast } from '@/hooks/useToast';
 import { useI18n } from '@/i18n';
-import { formatIST } from '@/lib/format';
+import { machineName, villageName } from '@/lib/names';
+import { formatIST, formatISTDate, formatISTTime, istDay } from '@/lib/format';
 import { ActionGuard } from '@/components/shared/ActionGuard';
 import { DataTable } from '@/components/shared/DataTable';
 import { FormDialog } from '@/components/shared/FormDialog';
 import { StatusBadge } from '@/components/shared/StatusBadge';
+import { TimeChooser } from '@/components/shared/TimeChooser';
 import { ConflictBanner, NetworkErrorState } from '@/components/feedback/ErrorState';
 import { PageSkeleton } from '@/components/feedback/LoadingSkeleton';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
@@ -33,8 +35,9 @@ export function BookingsPage() {
 
   const [tab, setTab] = useState('all');
   const [rescheduleTarget, setRescheduleTarget] = useState(null);
-  const [rescheduleDate, setRescheduleDate] = useState('2026-12-21');
-  const [selectedSlot, setSelectedSlot] = useState(null);
+  const [when, setWhen] = useState({ date: '', start: '', end: '' });
+  const [searchParams, setSearchParams] = useSearchParams();
+  const askedFor = Number(searchParams.get('reschedule'));
   const [conflictError, setConflictError] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);
 
@@ -44,24 +47,21 @@ export function BookingsPage() {
     refetchInterval: 8000,
   });
 
-  const { data: slots = [], isLoading: slotsLoading } = useApiQuery({
-    queryKey: ['reschedule-slots', rescheduleTarget?.machine_type_id, rescheduleTarget?.field_id, rescheduleDate],
-    path: API_PATHS.slots,
-    params: {
-      machine_type_id: rescheduleTarget?.machine_type_id,
-      field_id: rescheduleTarget?.field_id,
-      date: rescheduleDate,
-    },
-    enabled: Boolean(rescheduleTarget && rescheduleDate),
+  const time = useTimeCheck({
+    machineTypeId: rescheduleTarget?.machine_type_id,
+    fieldId: rescheduleTarget?.field_id,
+    bookingId: rescheduleTarget?.id,
+    value: when,
   });
 
   const rescheduleMutation = useMutation({
     mutationFn: ({ id, payload }) => rescheduleBooking(id, payload),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      ['bookings', 'booking', 'operator-jobs', 'availability', 'callbacks', 'rain-status', 'notifications'].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] })
+      );
       pushToast({ variant: 'success', title: t('bookings.rescheduledToast') });
       setRescheduleTarget(null);
-      setSelectedSlot(null);
       setConflictError(null);
     },
     onError: (err) => {
@@ -70,10 +70,33 @@ export function BookingsPage() {
     },
   });
 
+  const moveMutation = useMutation({
+    mutationFn: moveBooking,
+    onSuccess: (booking) => {
+      ['bookings', 'booking', 'operator-jobs', 'availability', 'notifications'].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] })
+      );
+      const machines = [booking.machine_code, booking.tractor_code].filter(Boolean).join(' + ');
+      pushToast({
+        variant: 'success',
+        title: t('bookings.movedToast', {
+          machines,
+          operator: (lang === 'hi' && booking.operator_name_hi) || booking.operator_name,
+        }),
+      });
+    },
+    onError: (err) => {
+      if (err.status === 409) pushToast({ variant: 'error', title: t('bookings.moveFailed'), duration: 8000 });
+      else if (err.status !== 403) pushToast({ variant: 'error', title: err.message });
+    },
+  });
+
   const cancelMutation = useMutation({
     mutationFn: (id) => cancelBooking(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      ['bookings', 'booking', 'operator-jobs', 'availability', 'notifications', 'callbacks'].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] })
+      );
       pushToast({ variant: 'success', title: t('bookings.cancelledToast') });
       setCancelTarget(null);
     },
@@ -86,19 +109,34 @@ export function BookingsPage() {
 
   const openReschedule = (booking) => {
     setRescheduleTarget(booking);
-    setRescheduleDate('2026-12-21');
-    setSelectedSlot(null);
+    const day = booking.start_at.slice(0, 10);
+    setWhen({
+      date: day < istDay() ? istDay() : day,
+      start: booking.start_at.slice(11, 16),
+      end: booking.end_at.slice(11, 16),
+    });
     setConflictError(null);
   };
 
+  const changeTime = (next) => {
+    setWhen(next);
+    setConflictError(null);
+  };
+
+  useEffect(() => {
+    if (!askedFor || isLoading) return;
+    const booking = bookings.find((b) => b.id === askedFor && b.status === 'booked');
+    if (booking) openReschedule(booking);
+    setSearchParams({}, { replace: true });
+  }, [askedFor, isLoading, bookings, setSearchParams]);
+
   const handleRescheduleSubmit = () => {
-    if (!rescheduleTarget || !selectedSlot) return;
+    if (!rescheduleTarget || !time.isFree) return;
     rescheduleMutation.mutate({
       id: rescheduleTarget.id,
       payload: {
-        start_at: selectedSlot.start_at,
-        end_at: selectedSlot.end_at,
-        simulate_conflict: Boolean(selectedSlot.simulate_conflict),
+        start_at: time.startAt,
+        end_at: time.endAt,
       },
     });
   };
@@ -108,17 +146,55 @@ export function BookingsPage() {
 
   const tableColumns = [
     { key: 'queue_no', header: '#', render: (r) => `#${r.queue_no}` },
-    { key: 'farmer_name', header: lang === 'hi' ? 'किसान' : 'Farmer' },
-    { key: 'village_name', header: lang === 'hi' ? 'गाँव' : 'Village', render: (r) => (lang === 'hi' ? r.village_name_hi : r.village_name) },
+    {
+      key: 'farmer_name',
+      header: lang === 'hi' ? 'किसान' : 'Farmer',
+      render: (r) => (
+        <div>
+          <p>{(lang === 'hi' && r.farmer_name_hi) || r.farmer_name}</p>
+          <p className="text-xs text-slate-500">{villageName(r.village_name, lang)}</p>
+        </div>
+      ),
+    },
     {
       key: 'machine_code',
       header: lang === 'hi' ? 'मशीन' : 'Machine',
-      render: (r) => `${r.machine_code}${r.tractor_code ? ` + ${r.tractor_code}` : ''}`,
+      render: (r) => (
+        <div>
+          <p>{`${r.machine_code}${r.tractor_code ? ` + ${r.tractor_code}` : ''}`}</p>
+          <p className="text-xs text-slate-500">{r.crop}</p>
+          {r.needs_move && (
+            <p className="max-w-36 text-xs font-semibold whitespace-normal text-red-700 dark:text-red-400">
+              {t('bookings.needsMove')}
+            </p>
+          )}
+        </div>
+      ),
     },
-    { key: 'crop', header: lang === 'hi' ? 'फसल' : 'Crop' },
-    { key: 'start_at', header: 'IST', render: (r) => formatIST(r.start_at, lang) },
-    { key: 'job_code', header: t('bookings.jobCode'), render: (r) => <span className="font-mono font-semibold">{r.job_code}</span> },
-    { key: 'status', header: lang === 'hi' ? 'स्थिति' : 'Status', render: (r) => <StatusBadge status={r.status} /> },
+    {
+      key: 'start_at',
+      header: t('bookings.when'),
+      render: (r) => (
+        <div className="whitespace-nowrap">
+          <p>{formatISTDate(r.start_at, lang)}</p>
+          <p className="text-xs text-slate-500">
+            {formatISTTime(r.start_at, lang)} – {formatISTTime(r.end_at, lang)}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      header: lang === 'hi' ? 'स्थिति' : 'Status',
+      render: (r) => (
+        <div>
+          <StatusBadge status={r.status} />
+          <p className="mt-1 text-xs whitespace-nowrap text-slate-500">
+            {t('bookings.jobCode')}: <span className="font-mono font-semibold">{r.job_code}</span>
+          </p>
+        </div>
+      ),
+    },
   ];
 
   return (
@@ -158,12 +234,19 @@ export function BookingsPage() {
           renderActions={(row) =>
             row.status === 'booked' ? (
               <>
+                {row.needs_move && (
+                  <ActionGuard module="bookings" action="update">
+                    <Button size="sm" disabled={moveMutation.isPending} onClick={() => moveMutation.mutate(row.id)}>
+                      {t('bookings.move')}
+                    </Button>
+                  </ActionGuard>
+                )}
                 <ActionGuard module="bookings" action="update">
                   <Button variant="outline" size="sm" onClick={() => openReschedule(row)}>
                     {t('bookings.reschedule')}
                   </Button>
                 </ActionGuard>
-                <ActionGuard module="bookings" action="delete">
+                <ActionGuard module="bookings" action="update">
                   <Button variant="ghost" size="sm" className="text-red-600" onClick={() => setCancelTarget(row)}>
                     {t('bookings.cancel')}
                   </Button>
@@ -219,7 +302,7 @@ export function BookingsPage() {
                           to={`/bookings/${b.id}`}
                           className="text-base font-bold text-slate-900 hover:text-emerald-700 dark:text-slate-100 dark:hover:text-emerald-400"
                         >
-                          {lang === 'hi' ? b.machine_type_name_hi : b.machine_type_name}
+                          {machineName(b.machine_type_name, lang)}
                         </Link>
                         <p className="text-xs text-slate-500 dark:text-slate-400">
                           {b.machine_code}
@@ -252,7 +335,7 @@ export function BookingsPage() {
                           {t('bookings.jobCode')}
                         </p>
                         <p className="font-mono text-xl font-bold tracking-widest text-slate-900 dark:text-slate-100">
-                          {b.job_code}
+                          {b.job_code || '—'}
                         </p>
                       </div>
                     </div>
@@ -260,21 +343,21 @@ export function BookingsPage() {
                     <div className="space-y-1.5 text-sm text-slate-700 dark:text-slate-300">
                       <p className="flex items-center gap-2">
                         <CalendarClock className="h-4 w-4 shrink-0 text-emerald-600" />
-                        <span>{formatIST(b.start_at, lang)}</span>
+                        <span>{formatIST(b.start_at, lang)} – {formatISTTime(b.end_at, lang)}</span>
                       </p>
                       <p className="flex items-center gap-2">
                         <User className="h-4 w-4 shrink-0 text-slate-400" />
                         <span>
-                          {t('bookings.operator')}: {lang === 'hi' ? b.operator_name_hi : b.operator_name}
+                          {t('bookings.operator')}: {(lang === 'hi' && b.operator_name_hi) || b.operator_name}
                         </span>
                       </p>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
                         {t('bookings.field')}: {b.field_name} ({b.acres} {t('bookings.acres')}) •{' '}
-                        {lang === 'hi' ? b.village_name_hi : b.village_name}
+                        {villageName(b.village_name, lang)}
                       </p>
                     </div>
 
-                    {b.status === 'booked' && (
+                    {b.status === 'booked' && b.job_code && (
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">{t('bookings.jobCodeHint')}</p>
                     )}
 
@@ -285,7 +368,7 @@ export function BookingsPage() {
                             {t('bookings.reschedule')}
                           </Button>
                         </ActionGuard>
-                        <ActionGuard module="bookings" action="delete">
+                        <ActionGuard module="bookings" action="update">
                           <Button
                             variant="ghost"
                             size="md"
@@ -313,16 +396,20 @@ export function BookingsPage() {
         onClose={() => setRescheduleTarget(null)}
         onSubmit={handleRescheduleSubmit}
         submitLabel={t('bookings.reschedule')}
+        submitDisabled={!time.isFree}
         submitting={rescheduleMutation.isPending}
       >
         {conflictError && (
           <ConflictBanner
             error={conflictError}
             onDismiss={() => setConflictError(null)}
-            onSelectSlot={(slot) => {
-              setSelectedSlot({ ...slot, simulate_conflict: false });
-              setConflictError(null);
-            }}
+            onSelectSlot={(slot) =>
+              changeTime({
+                date: slot.start_at.slice(0, 10),
+                start: slot.start_at.slice(11, 16),
+                end: slot.end_at.slice(11, 16),
+              })
+            }
           />
         )}
 
@@ -332,42 +419,13 @@ export function BookingsPage() {
           </label>
           <Input
             type="date"
-            value={rescheduleDate}
-            onChange={(e) => {
-              setRescheduleDate(e.target.value);
-              setSelectedSlot(null);
-              setConflictError(null);
-            }}
+            value={when.date}
+            min={istDay()}
+            onChange={(e) => changeTime({ ...when, date: e.target.value })}
           />
         </div>
 
-        <div className="space-y-2">
-          <p className="text-sm font-medium text-slate-700 dark:text-slate-300">{t('book.freeSlots')}</p>
-          {slotsLoading ? (
-            <p className="text-xs text-slate-500">{t('book.loadingSlots')}</p>
-          ) : (
-            slots.map((slot) => (
-              <button
-                key={slot.slot_id}
-                type="button"
-                onClick={() => {
-                  setSelectedSlot(slot);
-                  setConflictError(null);
-                }}
-                className={`flex w-full cursor-pointer items-center justify-between rounded-xl border p-3 text-left text-xs transition ${
-                  selectedSlot?.slot_id === slot.slot_id
-                    ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/60'
-                    : 'border-slate-200 dark:border-slate-700'
-                }`}
-              >
-                <span className="font-semibold text-slate-900 dark:text-slate-100">
-                  {formatIST(slot.start_at, lang)} — {slot.machine_code}
-                </span>
-                {slot.simulate_conflict && <Badge variant="amber">409 demo</Badge>}
-              </button>
-            ))
-          )}
-        </div>
+        <TimeChooser value={when} onChange={changeTime} time={time} />
       </FormDialog>
 
       {/* Cancel confirm dialog */}

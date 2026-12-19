@@ -3,11 +3,18 @@
 .env.*
 !.env.example
 
+# Certificates / private keys
+*.pem
+*.key
+
 # Python / FastAPI backend
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
+*.egg-info/
+build/
+pip-wheel-metadata/
 .venv/
 venv/
 env/
@@ -27,6 +34,8 @@ uploads/
 node_modules/
 dist/
 dist-ssr/
+coverage/
+*.tsbuildinfo
 *.local
 
 # Logs
@@ -38,6 +47,11 @@ pnpm-debug.log*
 
 # Local docs
 docs/member1/
+
+# Temp / backup files
+*.tmp
+*.bak
+*.orig
 
 # Editors / IDEs
 .vscode/

@@ -10,16 +10,36 @@ SELECT_BOOKING = """
         bookings.start_at, bookings.end_at, bookings.rate, bookings.status,
         bookings.job_code, bookings.queue_no, bookings.created_by, bookings.created_at,
         u_f.name AS farmer_name,
+        u_f.name_hi AS farmer_name_hi,
         u_f.phone AS farmer_phone,
         u_op.name AS operator_name,
+        u_op.name_hi AS operator_name_hi,
         m.code AS machine_code,
+        tractors.code AS tractor_code,
+        mt.name AS machine_type_name,
+        mt.unit,
+        job_logs.photo_path,
+        COALESCE(job_logs.photo_path ~ '^[0-9a-f]{32}\\.(jpg|png|webp)$', FALSE) AS has_photo,
+        CASE WHEN bookings.status = 'booked' THEN (
+            SELECT n.type FROM notifications n
+            WHERE n.booking_id = bookings.id AND n.type IN ('rain', 'repair') AND n.response IS NULL
+            ORDER BY n.id DESC LIMIT 1
+        ) END AS delay_flag,
+        bookings.status = 'booked' AND bookings.end_at > now() AND (
+            m.status = 'in_repair' OR COALESCE(tractors.status = 'in_repair', FALSE)
+            OR COALESCE(u_op.on_leave OR NOT u_op.is_active, TRUE)
+        ) AS needs_move,
         f.name AS field_name,
+        f.acres,
         f.village_id,
         v.name AS village_name
     FROM bookings
     JOIN users u_f ON bookings.farmer_id = u_f.id
     LEFT JOIN users u_op ON bookings.operator_id = u_op.id
     JOIN machines m ON bookings.machine_id = m.id
+    JOIN machine_types mt ON bookings.machine_type_id = mt.id
+    LEFT JOIN machines tractors ON bookings.tractor_id = tractors.id
+    LEFT JOIN job_logs ON job_logs.booking_id = bookings.id
     JOIN fields f ON bookings.field_id = f.id
     JOIN villages v ON f.village_id = v.id
 """
@@ -87,7 +107,7 @@ def get_eligible_tractors(conn: psycopg.Connection) -> list[dict]:
 
 def get_eligible_operators(conn: psycopg.Connection) -> list[dict]:
     sql = """
-        SELECT u.id, u.name
+        SELECT u.id, u.name, u.name_hi
         FROM users u
         JOIN roles r ON u.role_id = r.id
         WHERE r.name = 'operator'
@@ -98,6 +118,12 @@ def get_eligible_operators(conn: psycopg.Connection) -> list[dict]:
     with conn.cursor() as cur:
         cur.execute(sql)
         return cur.fetchall()
+
+
+def get_machine_codes(conn: psycopg.Connection) -> dict[int, str]:
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, code FROM machines")
+        return {row["id"]: row["code"] for row in cur.fetchall()}
 
 
 def get_active_bookings_in_window(
@@ -129,9 +155,37 @@ def lock_day(conn: psycopg.Connection, day: date) -> None:
         cur.execute("SELECT pg_advisory_xact_lock(%s)", (day.toordinal(),))
 
 
+def try_lock_day(conn: psycopg.Connection, day: date) -> bool:
+    with conn.cursor() as cur:
+        cur.execute("SELECT pg_try_advisory_xact_lock(%s) AS locked", (day.toordinal(),))
+        return bool(cur.fetchone()["locked"])
+
+
 def lock_booking(conn: psycopg.Connection, booking_id: int) -> None:
     with conn.cursor() as cur:
         cur.execute("SELECT id FROM bookings WHERE id = %s FOR NO KEY UPDATE", (booking_id,))
+
+
+def lock_operator_bookings(conn: psycopg.Connection, operator_id: int) -> list[dict]:
+    sql = """
+        SELECT bookings.id, bookings.status, bookings.start_at, bookings.end_at, fields.village_id
+        FROM bookings
+        JOIN fields ON fields.id = bookings.field_id
+        WHERE bookings.operator_id = %s
+          AND (bookings.status = 'in_progress'
+               OR (bookings.status = 'booked' AND bookings.end_at > now()))
+        ORDER BY bookings.id
+        FOR NO KEY UPDATE OF bookings
+    """
+    with conn.cursor() as cur:
+        cur.execute(sql, (operator_id,))
+        return cur.fetchall()
+
+
+def set_operator(conn: psycopg.Connection, booking_id: int, operator_id: int) -> dict:
+    with conn.cursor() as cur:
+        cur.execute("UPDATE bookings SET operator_id = %s WHERE id = %s", (operator_id, booking_id))
+    return get_booking_detail(conn, booking_id)
 
 
 def lock_machines_for_update(conn: psycopg.Connection, machine_ids: list[int]) -> list[dict]:

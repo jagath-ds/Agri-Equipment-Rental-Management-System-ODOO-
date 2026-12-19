@@ -65,7 +65,8 @@ export function ConflictBanner({ error, onSelectSlot, onDismiss }) {
               <div className="min-w-0 flex-1 text-xs">
                 <p className="font-medium text-slate-600 dark:text-slate-400">{t('errors.slotSuggested')}</p>
                 <p className="font-semibold text-slate-900 dark:text-slate-100">
-                  {formatIST(slot.start_at || slot.start, lang)} — {slot.machine_code || ''}
+                  {formatIST(slot.start_at || slot.start, lang)}
+                  {slot.machine_code ? ` — ${slot.machine_code}` : ''}
                 </p>
               </div>
               {onSelectSlot && (

@@ -4,32 +4,36 @@ import { Loader2, Send } from 'lucide-react';
 import { API_PATHS } from '@/api/config';
 import { sendTargetedMessage } from '@/api/staff';
 import { useApiQuery } from '@/hooks/useApiQuery';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/hooks/useToast';
 import { useI18n } from '@/i18n';
+import { villageName } from '@/lib/names';
 import { ActionGuard } from '@/components/shared/ActionGuard';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 
+const NEEDS_BOOKING = ['rain', 'repair'];
+
 const TEMPLATES = {
   confirm: {
-    hi: 'आपकी मशीन बुकिंग पक्की हो गई है। कृपया समय पर खेत पर उपलब्ध रहें।',
+    hi: 'आपकी बुकिंग पक्की है। कृपया समय पर खेत पर रहें।',
     en: 'Your machine booking is confirmed. Please be ready at your field on time.',
   },
   conflict: {
-    hi: 'क्षमा करें, आपके चुने समय पर मशीन व्यस्त है। कृपया ऐप में नया समय चुनें या हमें कॉल करें।',
+    hi: 'माफ़ करें, उस समय मशीन खाली नहीं है। नया समय चुनें या कॉल करें।',
     en: 'Sorry, the selected slot is busy. Please pick a new slot in the app or call the desk.',
   },
   rain: {
-    hi: 'आपके गाँव में बारिश की संभावना है। अपनी बुकिंग पर रखें / समय बदलें / रद्द करें चुनें।',
+    hi: 'बारिश हो सकती है। बुकिंग के लिए जवाब दें KEEP / NEW / CANCEL',
     en: 'Rain is expected in your village. Please choose Keep / Reschedule / Cancel for your booking.',
   },
   repair: {
-    hi: 'मशीन में मरम्मत कार्य चल रहा है। बुकिंग समय बदल सकता है — कृपया ऐप में विकल्प चुनें।',
+    hi: 'मशीन मरम्मत में है। जवाब दें KEEP / NEW / CANCEL',
     en: 'The assigned machine is under repair. Your slot may change — please choose an option in the app.',
   },
   reminder: {
-    hi: 'आपके खाते में बकाया राशि है। कृपया नकद या UPI से भुगतान करें।',
+    hi: 'आपका बिल बकाया है। कृपया नकद या UPI से भुगतान करें।',
     en: 'You have an unpaid balance in your khata. Please pay via Cash or UPI.',
   },
   custom: {
@@ -43,25 +47,42 @@ export function SendMessagesPage() {
   const { t, lang } = useI18n();
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
+  const { can, isAllScope } = usePermissions();
 
   const [targetType, setTargetType] = useState('farmer');
-  const [farmerId, setFarmerId] = useState('101');
-  const [villageId, setVillageId] = useState('1');
-  const [bookingId, setBookingId] = useState('1');
+  const [farmerId, setFarmerId] = useState('');
+  const [villageId, setVillageId] = useState('');
+  const [bookingId, setBookingId] = useState('');
   const [msgType, setMsgType] = useState('confirm');
   const [textHi, setTextHi] = useState(TEMPLATES.confirm.hi);
   const [textEn, setTextEn] = useState(TEMPLATES.confirm.en);
 
-  const { data: farmers = [] } = useApiQuery({ queryKey: ['farmers'], path: API_PATHS.farmers });
+  const { data: farmers = [] } = useApiQuery({
+    queryKey: ['farmers'],
+    path: API_PATHS.farmers,
+    enabled: can('farmers', 'read') && isAllScope('farmers'),
+  });
   const { data: villages = [] } = useApiQuery({ queryKey: ['villages'], path: API_PATHS.villages, staleTime: 5 * 60 * 1000 });
-  const { data: bookings = [] } = useApiQuery({ queryKey: ['bookings'], path: API_PATHS.bookings });
+  const { data: bookings = [] } = useApiQuery({
+    queryKey: ['bookings'],
+    path: API_PATHS.bookings,
+    enabled: can('bookings', 'read') && isAllScope('bookings'),
+  });
 
   const sendMutation = useMutation({
     mutationFn: sendTargetedMessage,
     onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ['notifications'] });
-      queryClient.invalidateQueries({ queryKey: ['sms-messages'] });
+      ['notifications', 'sms-messages', 'bookings', 'rain-status', 'audit-logs'].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] })
+      );
       pushToast({ variant: 'success', title: t('staff.messages.sentToast', { count: res.sent_count }) });
+      setFarmerId('');
+      setVillageId('');
+      setBookingId('');
+      if (msgType === 'custom') {
+        setTextHi('');
+        setTextEn('');
+      }
     },
     onError: (err) => {
       if (err.status !== 403) pushToast({ variant: 'error', title: err.message });
@@ -78,6 +99,7 @@ export function SendMessagesPage() {
 
   const handleSend = (e) => {
     e.preventDefault();
+    if (!textHi.trim() || !textEn.trim()) return;
     sendMutation.mutate({
       target_type: targetType,
       farmer_id: targetType === 'farmer' ? Number(farmerId) : undefined,
@@ -116,7 +138,10 @@ export function SendMessagesPage() {
                     <button
                       key={opt.key}
                       type="button"
-                      onClick={() => setTargetType(opt.key)}
+                      onClick={() => {
+                        setTargetType(opt.key);
+                        if (opt.key !== 'booking' && NEEDS_BOOKING.includes(msgType)) handleTypeChange('custom');
+                      }}
                       className={`cursor-pointer rounded-xl border px-2 py-2 text-xs font-semibold transition ${
                         targetType === opt.key
                           ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
@@ -132,12 +157,14 @@ export function SendMessagesPage() {
               {targetType === 'farmer' && (
                 <select
                   value={farmerId}
+                required
                   onChange={(e) => setFarmerId(e.target.value)}
                   className="focus-ring h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
                 >
-                  {farmers.map((f) => (
+                  <option value="">—</option>
+                {farmers.map((f) => (
                     <option key={f.id} value={f.id}>
-                      {lang === 'hi' ? f.name_hi || f.name : f.name} — {f.phone} ({f.village_name})
+                      {lang === 'hi' ? f.name_hi || f.name : f.name} — {f.phone} ({villageName(f.village_name, lang)})
                     </option>
                   ))}
                 </select>
@@ -146,12 +173,14 @@ export function SendMessagesPage() {
               {targetType === 'village' && (
                 <select
                   value={villageId}
+                required
                   onChange={(e) => setVillageId(e.target.value)}
                   className="focus-ring h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
                 >
-                  {villages.map((v) => (
+                  <option value="">—</option>
+                {villages.map((v) => (
                     <option key={v.id} value={v.id}>
-                      {lang === 'hi' ? v.name_hi || v.name : v.name}
+                      {villageName(v.name, lang)}
                     </option>
                   ))}
                 </select>
@@ -160,12 +189,14 @@ export function SendMessagesPage() {
               {targetType === 'booking' && (
                 <select
                   value={bookingId}
+                required
                   onChange={(e) => setBookingId(e.target.value)}
                   className="focus-ring h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
                 >
-                  {bookings.map((b) => (
+                  <option value="">—</option>
+                {bookings.filter((b) => b.status === 'booked' || b.status === 'in_progress').map((b) => (
                     <option key={b.id} value={b.id}>
-                      #{b.id} — {b.farmer_name} ({b.machine_code})
+                      #{b.id} — {(lang === 'hi' && b.farmer_name_hi) || b.farmer_name} ({b.machine_code})
                     </option>
                   ))}
                 </select>
@@ -176,7 +207,7 @@ export function SendMessagesPage() {
                   {t('staff.messages.msgType')}
                 </label>
                 <div className="flex flex-wrap gap-1.5">
-                  {Object.keys(TEMPLATES).map((k) => (
+                  {Object.keys(TEMPLATES).filter((k) => targetType === 'booking' || !NEEDS_BOOKING.includes(k)).map((k) => (
                     <button
                       key={k}
                       type="button"
@@ -198,6 +229,7 @@ export function SendMessagesPage() {
                   {t('staff.messages.textHi')}
                 </label>
                 <textarea
+                  maxLength={300}
                   rows={3}
                   value={textHi}
                   onChange={(e) => setTextHi(e.target.value)}
@@ -211,6 +243,7 @@ export function SendMessagesPage() {
                   {t('staff.messages.textEn')}
                 </label>
                 <textarea
+                  maxLength={300}
                   rows={3}
                   value={textEn}
                   onChange={(e) => setTextEn(e.target.value)}

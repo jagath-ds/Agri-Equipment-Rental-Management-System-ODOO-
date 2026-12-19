@@ -25,6 +25,8 @@ def create_diesel_entry(conn, user, operator_id, data):
         booking = bookings_q.get_booking_detail(conn, data.booking_id)
         if booking is None or operator_id not in (None, booking["operator_id"]):
             raise NotFound("Job not found")
+        if booking["status"] == "cancelled":
+            raise BadRequest("Cannot log diesel for a cancelled booking")
         if data.machine_id not in used_machines(booking):
             raise Conflict("This machine was not used in that job")
 

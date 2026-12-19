@@ -41,10 +41,12 @@ COMPLETE_REPAIR_SQL = """
 SELECT_REPAIR = """
     SELECT repairs.id, repairs.machine_id, machines.code AS machine_code,
            repairs.related_booking_id, repairs.type, repairs.issue, repairs.cost,
-           repairs.status, repairs.reported_by, repairs.created_at,
+           repairs.status, repairs.reported_by, users.name AS reported_by_name,
+           repairs.created_at,
            repairs.completed_at, repairs.completion_details
     FROM repairs
     JOIN machines ON machines.id = repairs.machine_id
+    JOIN users ON users.id = repairs.reported_by
 """
 
 
@@ -68,6 +70,17 @@ def set_service_due(conn, machine_id, hours):
 
 def lock_affected_bookings(conn, machine_id):
     return conn.execute(LOCK_AFFECTED_BOOKINGS_SQL, (machine_id, machine_id)).fetchall()
+
+
+def find_running_jobs(conn, machine_id):
+    return conn.execute(
+        """
+        SELECT id, operator_id FROM bookings
+        WHERE (machine_id = %s OR tractor_id = %s) AND status = 'in_progress'
+        ORDER BY id
+        """,
+        (machine_id, machine_id),
+    ).fetchall()
 
 
 def insert_repair(conn, machine_id, booking_id, kind, issue, cost, reported_by, reported_at):

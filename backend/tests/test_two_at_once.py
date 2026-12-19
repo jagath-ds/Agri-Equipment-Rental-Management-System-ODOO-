@@ -17,7 +17,7 @@ from schemas.booking import BookingCreate
 from schemas.job import JobEnd
 from schemas.payment import PaymentCreate
 from schemas.tool import ToolCheckout
-from services import bookings, jobs, payments, tools
+from services import bookings, jobs, payments, tools, users
 
 URL = os.environ.get("TEST_DATABASE_URL", "")
 DAY = (datetime.now(IST) + timedelta(days=3)).date()
@@ -189,3 +189,24 @@ def test_one_callback_makes_one_booking(connect):
     results = together(connect, book(15), book(16))
     assert results.count("Conflict") == 1
     assert one(connect, "SELECT COUNT(*) AS total FROM bookings WHERE start_at > now() + INTERVAL '1 day'")["total"] == 1
+
+
+def test_leave_and_bookings_at_the_same_moment(connect):
+    farmer = lambda farmer_id: Access({"id": farmer_id, "role": "farmer"}, "own")
+    made = bookings.create_booking(connect(), farmer(15), booking_request(connect, 15, DAY))[0]
+    away = made["operator_id"]
+    later = datetime.combine(DAY, time(13), IST)
+    results = together(
+        connect,
+        lambda conn: users.set_leave(conn, {"id": 3}, away, True),
+        lambda conn: bookings.create_booking(conn, farmer(16), booking_request(connect, 16, DAY))[0],
+        lambda conn: bookings.reschedule_booking(
+            conn, farmer(15), made["id"], later, later + timedelta(hours=3)
+        )[0],
+    )
+    assert not any(isinstance(result, str) for result in results)
+    left = one(
+        connect, "SELECT COUNT(*) AS total FROM bookings WHERE operator_id = %s "
+        "AND status = 'booked' AND end_at > now()", away,
+    )
+    assert left["total"] == 0
