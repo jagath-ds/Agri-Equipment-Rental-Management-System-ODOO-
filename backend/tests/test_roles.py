@@ -17,6 +17,8 @@ MORNING = {"start_at": f"{DAY}T08:00:00", "end_at": f"{DAY}T10:00:00"}
 EVENING = {"start_at": f"{DAY}T16:00:00", "end_at": f"{DAY}T18:00:00"}
 BOOKING = {"farmer_id": 15, "field_id": 1, "machine_type_id": 1, **MORNING}
 RAIN = {"village_ids": [1], "date": str(DAY)}
+BREAKDOWN = {"machine_id": 1, "type": "breakdown", "issue": "Leak"}
+TOOL = {"machine_id": 18, "farmer_id": 15, "days_booked": 2, "condition_out": "Good"}
 
 ENDPOINTS = [
     ("GET", "/api/me", None, EVERYONE),
@@ -54,7 +56,25 @@ ENDPOINTS = [
     ("GET", "/api/notifications", None, EVERYONE),
     ("POST", "/api/alerts/rain", RAIN, {"admin", "staff"}),
     ("GET", f"/api/alerts/rain/status?date={DAY}", None, {"admin", "owner", "staff"}),
+    ("GET", "/api/jobs", None, {"admin", "owner", "staff", "operator"}),
+    ("GET", "/api/jobs/21", None, {"admin", "owner", "staff", "operator"}),
+    ("POST", "/api/jobs/21/start", {"meter_reading": 10}, {"operator"}),
+    ("GET", "/api/diesel", None, {"admin", "owner", "staff", "operator"}),
+    ("POST", "/api/diesel", {"machine_id": 1, "litres": 5, "cost": 460}, {"admin", "staff", "operator"}),
+    ("GET", "/api/repairs", None, {"admin", "owner", "staff", "operator"}),
+    ("POST", "/api/repairs", BREAKDOWN, {"admin", "owner", "staff", "operator"}),
+    ("POST", "/api/repairs/2/done", {"cost": 10}, {"admin", "owner", "staff"}),
+    ("GET", "/api/tools", None, {"admin", "owner", "staff"}),
+    ("POST", "/api/tools/checkout", TOOL, {"admin", "staff"}),
+    ("POST", "/api/tools/rentals/1/checkin", {"condition_in": "Good"}, {"admin", "staff"}),
+    ("GET", "/api/bills", None, {"admin", "owner", "staff", "farmer"}),
+    ("GET", "/api/bills/1", None, {"admin", "owner", "staff", "farmer"}),
+    ("POST", "/api/bills/remind", {"bill_id": 6}, {"admin", "staff"}),
+    ("GET", "/api/payments", None, {"admin", "owner", "staff", "farmer"}),
+    ("POST", "/api/payments", {"bill_id": 6, "amount": 10, "mode": "upi"}, {"admin", "staff"}),
 ]
+
+NOT_YOURS = {("admin", "/api/jobs/21/start"): 404}
 
 TABLES = {"tools": "tool_rentals", "diesel": "diesel_entries", "jobs": "job_logs"}
 
@@ -82,7 +102,7 @@ def test_every_role_on_every_endpoint(client, seeded, people, capsys):
             headers = {"Authorization": f"Bearer {create_token(people[role])}"}
             with seeded.transaction(force_rollback=True):
                 status = client.request(method, path, headers=headers, json=body).status_code
-            correct = status < 300 if role in allowed else status == 403
+            correct = status < 300 if role in allowed else status in (403, NOT_YOURS.get((role, path)))
             cells.append(f"{status}" if correct else f"{status}!")
             if not correct:
                 mistakes.append((role, method, path, status))

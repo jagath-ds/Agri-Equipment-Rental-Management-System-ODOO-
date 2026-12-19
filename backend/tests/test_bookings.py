@@ -1,53 +1,13 @@
-from datetime import datetime, timedelta
-from types import SimpleNamespace
+from datetime import datetime
 
 import pytest
 
 from config import IST
-from core.security import create_token
-from services.notifications import trigger_repair_alerts, trigger_straw_reaper_suggestion
 from services.sms import receive_sms
 from services.sms_commands import REPLIES
+from tests.conftest import ADMIN, DAY, FARMER, OPERATOR, OTHER, STAFF
 
-ADMIN = "9826000001"
-OWNER = "9826000002"
-STAFF = "9826000003"
-OPERATOR = "9826000004"
-FARMER = "9826011001"
-OTHER = "9826011002"
-
-DAY = (datetime.now(IST) + timedelta(days=3)).date()
 SMS_DAY = f"{DAY:%d-%m}"
-
-
-@pytest.fixture
-def demo(client, seeded):
-    people = {row["phone"]: row["id"] for row in seeded.execute("SELECT id, phone FROM users")}
-    types = {row["name"]: row["id"] for row in seeded.execute("SELECT id, name FROM machine_types")}
-
-    def call(phone, method, path, json=None):
-        headers = {"Authorization": f"Bearer {create_token(people[phone])}"}
-        return client.request(method, f"/api{path}", headers=headers, json=json)
-
-    def rows(query, *values):
-        return seeded.execute(query, values).fetchall()
-
-    def book(phone, machine, hour=8, farmer=None, **extra):
-        farmer_id = people[farmer or phone]
-        field = rows("SELECT id FROM fields WHERE farmer_id = %s ORDER BY id", farmer_id)[0]
-        return call(phone, "POST", "/bookings", {
-            "farmer_id": farmer_id, "field_id": field["id"], "machine_type_id": types[machine],
-            "start_at": f"{DAY}T{hour:02d}:00:00", "end_at": f"{DAY}T{hour + 2:02d}:00:00", **extra,
-        })
-
-    def outgoing_sms():
-        return rows("SELECT phone, text, user_id FROM sms_messages WHERE direction = 'out' ORDER BY id")
-
-    with seeded.transaction(force_rollback=True):
-        yield SimpleNamespace(
-            conn=seeded, people=people, types=types, call=call, rows=rows, book=book,
-            outgoing_sms=outgoing_sms,
-        )
 
 
 def test_a_booking_is_really_saved(demo):
@@ -56,7 +16,7 @@ def test_a_booking_is_really_saved(demo):
     booking = response.json()
     assert (booking["rate"], booking["status"], booking["queue_no"]) == (1000, "booked", 1)
 
-    listed = demo.call(FARMER, "GET", "/bookings?status=booked").json()
+    listed = demo.call(FARMER, "GET", f"/bookings?status=booked&date={DAY}").json()
     assert [row["id"] for row in listed] == [booking["id"]]
     notification = demo.call(FARMER, "GET", "/notifications").json()[0]
     assert (notification["type"], notification["booking_id"]) == ("confirm", booking["id"])
@@ -107,7 +67,7 @@ def test_a_farmer_reaches_only_their_own_bookings(demo):
 
 def test_an_operator_sees_their_own_jobs_but_not_the_farmers_code(demo):
     jobs = demo.call(OPERATOR, "GET", "/bookings").json()
-    assert len(jobs) == 3
+    assert len(jobs) == 4
     assert {job["operator_id"] for job in jobs} == {demo.people[OPERATOR]}
     assert {job["job_code"] for job in jobs} == {None}
     day = jobs[0]["start_at"][:10]
@@ -232,7 +192,7 @@ def test_notifications_are_private(demo, alert):
 
 def test_sms_book_makes_a_real_booking(demo):
     receive_sms("book-1", "+919826011001", f"book rota {SMS_DAY}")
-    booking = demo.call(FARMER, "GET", "/bookings?status=booked").json()[0]
+    booking = demo.call(FARMER, "GET", f"/bookings?status=booked&date={DAY}").json()[0]
     assert booking["start_at"] == f"{DAY}T06:00:00+05:30"
     replies = demo.outgoing_sms()
     assert len(replies) == 1
@@ -244,7 +204,7 @@ def test_sms_book_makes_a_real_booking(demo):
 def test_sms_book_takes_the_next_slot_and_then_says_no(demo):
     for number in range(6):
         receive_sms(f"harv-{number}", FARMER, f"BOOK HARV {SMS_DAY}")
-    starts = [b["start_at"][11:16] for b in demo.call(FARMER, "GET", "/bookings?status=booked").json()]
+    starts = [b["start_at"][11:16] for b in demo.call(FARMER, "GET", f"/bookings?status=booked&date={DAY}").json()]
     assert sorted(starts) == ["06:00", "08:00", "10:00", "12:00", "14:00", "16:00"]
     receive_sms("harv-6", FARMER, f"BOOK HARV {SMS_DAY}")
     receive_sms("harv-7", FARMER, f"BOOK HARV {SMS_DAY}")
@@ -267,21 +227,9 @@ def test_sms_follows_the_permission_grid(demo):
     )
     assert demo.book(FARMER, "Tractor + Rotavator").status_code == 403
     receive_sms("book-2", FARMER, f"BOOK ROTA {SMS_DAY}")
-    assert demo.call(FARMER, "GET", "/bookings?status=booked").json() == []
+    assert demo.call(FARMER, "GET", f"/bookings?status=booked&date={DAY}").json() == []
     assert demo.outgoing_sms()[-1]["text"] == REPLIES["call_back"]
     assert len(demo.rows("SELECT id FROM callbacks")) == 1
-
-
-def test_hooks_for_member_3(demo):
-    booking = demo.book(FARMER, "Seed Drill").json()
-    assert trigger_repair_alerts(demo.conn, booking["tractor_id"]) == 1
-    assert "KEEP / NEW / CANCEL" in demo.outgoing_sms()[-1]["text"]
-    receive_sms("keep-1", FARMER, "KEEP")
-    assert demo.outgoing_sms()[-1]["text"] == REPLIES["kept"]
-
-    suggestion = trigger_straw_reaper_suggestion(demo.conn, booking["id"])
-    assert (suggestion["type"], suggestion["user_id"]) == ("straw_reaper", demo.people[FARMER])
-    assert all(len(sms["text"]) < 70 for sms in demo.outgoing_sms())
 
 
 @pytest.mark.parametrize(

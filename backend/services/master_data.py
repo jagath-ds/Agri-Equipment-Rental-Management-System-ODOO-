@@ -2,6 +2,7 @@ from core.errors import BadRequest, Forbidden
 from core.rbac import can_all
 from queries import master_data as master_data_q
 from services import crud
+from services.repairs import find_status
 
 SERVICE_WARNING_HOURS = 10
 STAFF_MACHINE_FIELDS = {"status", "mark_serviced"}
@@ -52,4 +53,5 @@ def update_machine(conn, user, machine_id, values):
             raise BadRequest("This machine has no service schedule.")
         hours = values.get("engine_hours", machine["engine_hours"])
         values["service_due_at_hours"] = hours + machine["service_interval_hours"]
+        values["status"] = find_status(conn, {**machine, **values})
     return add_service_warning(crud.update(conn, user, "machines", machine_id, values))

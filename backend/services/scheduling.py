@@ -169,7 +169,7 @@ def lock_and_verify_resources(
     end_at: datetime,
     exclude_booking_id: int | None = None,
 ) -> bool:
-    """Lock machine/tractor/operator rows with FOR UPDATE and re-check overlap."""
+    """Lock machine/tractor/operator rows and re-check overlap."""
     start_at = ensure_ist(start_at)
     end_at = ensure_ist(end_at)
 

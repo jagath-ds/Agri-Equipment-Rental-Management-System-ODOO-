@@ -170,3 +170,7 @@ LOANS = [
     ("TR-04", "HDFC tractor loan EMI", 16200, 5400, 20),
 ]
 SUBSIDY = ("CH-02", "40% subsidy claim on harvester CH-02 (cost Rs 16,00,000)", 640000, 45)
+
+TODAYS_JOB = (8, "Devendra", "SD-02", "TR-01", "Rameshwar", "Wheat", "4821")
+
+LATE_TOOL = ("SP-05", "Mahesh", 2, "Working, clean nozzle")

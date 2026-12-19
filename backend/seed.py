@@ -8,8 +8,9 @@ from config import IST
 from core.rbac import MODULES
 from core.security import hash_password
 from database import create_tables, pool
-from queries.common import insert_many
-from queries.seed import wipe_all_tables
+from queries.common import insert_many, insert_row
+from queries.seed import drop_all_tables
+from rules.tool_rentals import V4_TOOL_PRICING
 
 DIESEL_PRICE = Decimal("92")
 DIESEL_PER_HOUR = {"tractor": Decimal("4"), "harvester": Decimal("10")}
@@ -132,14 +133,17 @@ def seed_machines(conn, types, engine_hours):
     rows = [
         {
             "type_id": types[type_name]["id"], "code": code,
-            "status": "in_repair" if code == data.IN_REPAIR else "available",
+            "status": "in_repair"
+            if code == data.IN_REPAIR or engine_hours[code] >= Decimal(due)
+            else "available",
             "engine_hours": engine_hours[code], "service_due_at_hours": Decimal(due),
         }
         for code, type_name, _, due in data.FLEET
     ]
     rows += [
         {
-            "type_id": types[type_name]["id"], "code": code, "status": "available",
+            "type_id": types[type_name]["id"], "code": code,
+            "status": "busy" if code == data.LATE_TOOL[0] else "available",
             "engine_hours": Decimal("0"), "service_due_at_hours": None,
         }
         for code, type_name in data.SMALL_TOOLS
@@ -166,7 +170,8 @@ def seed_jobs(conn, user_ids, main_fields, types, machine_ids, start_meters):
             "machine_type_id": machine_type["id"], "machine_id": machine_ids[machine],
             "tractor_id": machine_ids.get(tractor), "operator_id": user_ids[operator],
             "crop": crop, "start_at": started_at, "end_at": ended_at,
-            "rate": machine_type["rate"], "status": "done",
+            "rate": machine_type["rate"], "group_discount_pct": discount_of[farmer],
+            "status": "done",
             "job_code": f"{(number * 1373 + 4821) % 10000:04d}", "queue_no": 1,
             "created_by": user_ids[farmer if number % 2 else "Pooja"],
             "created_at": started_at - timedelta(days=2),
@@ -175,6 +180,9 @@ def seed_jobs(conn, user_ids, main_fields, types, machine_ids, start_meters):
             "started_at": started_at, "start_meter": start_meter,
             "ended_at": ended_at, "end_meter": start_meter + hours,
             "acres_covered": field["acres"], "stuck_minutes": stuck_minutes,
+            "stuck_seconds": stuck_minutes * 60,
+            "billable_hours": rupees(hours - Decimal(stuck_minutes) / 60),
+            "last_event_at": ended_at, "last_meter_reading": start_meter + hours,
             "created_at": started_at,
         })
 
@@ -224,6 +232,29 @@ def seed_jobs(conn, user_ids, main_fields, types, machine_ids, start_meters):
     ])
 
 
+def seed_today(conn, user_ids, main_fields, types, machine_ids):
+    hour, farmer, machine, tractor, operator, crop, job_code = data.TODAYS_JOB
+    type_of = {code: types[type_name] for code, type_name, _, _ in data.FLEET}
+    start_at = at(0, hour)
+    insert_row(conn, "bookings", {
+        "farmer_id": user_ids[farmer], "field_id": main_fields[user_ids[farmer]]["id"],
+        "machine_type_id": type_of[machine]["id"], "machine_id": machine_ids[machine],
+        "tractor_id": machine_ids[tractor], "operator_id": user_ids[operator], "crop": crop,
+        "start_at": start_at, "end_at": start_at + timedelta(hours=2),
+        "rate": type_of[machine]["rate"], "job_code": job_code, "queue_no": 1,
+        "created_by": user_ids[farmer], "created_at": start_at - timedelta(days=2),
+    })
+
+    tool, farmer, days, condition = data.LATE_TOOL
+    due_at = datetime.now(IST) - timedelta(days=2, hours=6)
+    insert_row(conn, "tool_rentals", {
+        "machine_id": machine_ids[tool], "farmer_id": user_ids[farmer],
+        "out_at": due_at - timedelta(days=days), "due_at": due_at, "condition_out": condition,
+        "booked_days": days, "rental_rate": types["Sprayer"]["rate"],
+        "late_fee_rate": V4_TOOL_PRICING.late_fee_per_day, "deposit": V4_TOOL_PRICING.deposit,
+    })
+
+
 def seed_repairs(conn, user_ids, machine_ids):
     insert_many(conn, "repairs", [
         {
@@ -262,7 +293,8 @@ def seed_finances(conn, machine_ids):
 
 def fill(conn):
     with conn.transaction():
-        wipe_all_tables(conn)
+        drop_all_tables(conn)
+        create_tables(conn)
         role_ids = seed_roles(conn)
         village_ids = seed_villages(conn)
         user_ids = seed_users(conn, role_ids, village_ids)
@@ -271,6 +303,7 @@ def fill(conn):
         start_meters, engine_hours = read_meters()
         machine_ids = seed_machines(conn, types, engine_hours)
         seed_jobs(conn, user_ids, main_fields, types, machine_ids, start_meters)
+        seed_today(conn, user_ids, main_fields, types, machine_ids)
         seed_repairs(conn, user_ids, machine_ids)
         seed_finances(conn, machine_ids)
 
@@ -292,6 +325,5 @@ def print_logins():
 if __name__ == "__main__":
     with pool:
         with pool.connection() as conn:
-            create_tables(conn)
             fill(conn)
     print_logins()

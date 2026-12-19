@@ -102,12 +102,14 @@ MACHINE_REPORT = """
 
 TOTALS = """
     SELECT
-        (SELECT COALESCE(SUM(amount), 0) FROM bills
-         WHERE created_at >= %(from_date)s::date
-           AND created_at < %(to_date)s::date + 1) AS income,
-        (SELECT COALESCE(SUM(amount), 0) FROM payments
-         WHERE created_at >= %(from_date)s::date
-           AND created_at < %(to_date)s::date + 1) AS collected,
+        tools.deposits_kept + (
+            SELECT COALESCE(SUM(amount), 0) FROM bills
+            WHERE created_at >= %(from_date)s::date
+              AND created_at < %(to_date)s::date + 1) AS income,
+        tools.deposits_kept + (
+            SELECT COALESCE(SUM(amount), 0) FROM payments
+            WHERE created_at >= %(from_date)s::date
+              AND created_at < %(to_date)s::date + 1) AS collected,
         (SELECT COALESCE(SUM(cost), 0) FROM diesel_entries
          WHERE created_at >= %(from_date)s::date
            AND created_at < %(to_date)s::date + 1) AS diesel,
@@ -123,6 +125,12 @@ TOTALS = """
           AND paid_at >= %(from_date)s::date
           AND paid_at < %(to_date)s::date + 1
     ) AS emis
+    CROSS JOIN (
+        SELECT COALESCE(SUM(deposit_applied), 0) AS deposits_kept
+        FROM tool_rentals
+        WHERE returned_at >= %(from_date)s::date
+          AND returned_at < %(to_date)s::date + 1
+    ) AS tools
 """
 
 OPERATOR_PAY = """

@@ -55,6 +55,11 @@ def send_sms(phone: str, text: str, user_id: int | None = None) -> dict:
     return message
 
 
+def send_all(messages):
+    for phone, text, user_id in messages:
+        send_sms(phone, text, user_id)
+
+
 def receive_sms(message_id, sender, text):
     phone = clean_phone(sender)
     with pool.connection() as conn, conn.transaction():

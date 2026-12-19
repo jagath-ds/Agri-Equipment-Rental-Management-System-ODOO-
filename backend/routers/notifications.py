@@ -16,7 +16,7 @@ from schemas.notification import (
     RainAlertStatusResponse,
 )
 from services.bookings import cancel_booking
-from services.sms import send_sms
+from services.sms import send_all, send_sms
 
 router = APIRouter(prefix="/api", tags=["notifications"])
 
@@ -101,8 +101,8 @@ def send_rain_alert(
             details={"type": "rain", "village_ids": payload.village_ids, "notified_count": len(rows)},
         )
 
-    for row in rows:
-        background.add_task(send_sms, row["farmer_phone"], text_hi, row["farmer_id"])
+    messages = [(row["farmer_phone"], text_hi, row["farmer_id"]) for row in rows]
+    background.add_task(send_all, messages)
     return RainAlertResponse(notified_count=len(rows))
 
 

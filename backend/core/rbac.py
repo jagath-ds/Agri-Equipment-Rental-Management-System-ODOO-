@@ -85,12 +85,17 @@ def can_all(conn, user, module, action):
     return access is not None and access.scope == "all"
 
 
-def apply_scope(module, access):
+def own_id(module, access):
     if access.scope == "all":
-        return "TRUE", []
-
-    condition = OWNER_FILTERS.get(module, {}).get(access.user["role"])
-    if condition is None:
+        return None
+    if access.user["role"] not in OWNER_FILTERS.get(module, {}):
         logger.warning("No own-rows rule for module=%s role=%s", module, access.user["role"])
         raise HTTPException(403, "You are not allowed to do this.")
-    return condition, [access.user["id"]]
+    return access.user["id"]
+
+
+def apply_scope(module, access):
+    user_id = own_id(module, access)
+    if user_id is None:
+        return "TRUE", []
+    return OWNER_FILTERS[module][access.user["role"]], [user_id]

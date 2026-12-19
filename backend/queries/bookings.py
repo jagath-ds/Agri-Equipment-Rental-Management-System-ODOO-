@@ -33,7 +33,11 @@ def get_field_by_id(conn: psycopg.Connection, field_id: int) -> dict | None:
 
 
 def get_active_farmer(conn: psycopg.Connection, farmer_id: int) -> dict | None:
-    sql = "SELECT id, name, phone FROM users WHERE id = %s AND is_active = TRUE"
+    sql = """
+        SELECT id, name, phone, group_discount_pct
+        FROM users
+        WHERE id = %s AND is_active = TRUE
+    """
     with conn.cursor() as cur:
         cur.execute(sql, (farmer_id,))
         return cur.fetchone()
@@ -124,13 +128,18 @@ def lock_day(conn: psycopg.Connection, day: date) -> None:
         cur.execute("SELECT pg_advisory_xact_lock(%s)", (day.toordinal(),))
 
 
+def lock_booking(conn: psycopg.Connection, booking_id: int) -> None:
+    with conn.cursor() as cur:
+        cur.execute("SELECT id FROM bookings WHERE id = %s FOR NO KEY UPDATE", (booking_id,))
+
+
 def lock_machines_for_update(conn: psycopg.Connection, machine_ids: list[int]) -> list[dict]:
     sql = """
         SELECT id, status, engine_hours, service_due_at_hours
         FROM machines
         WHERE id = ANY(%s)
         ORDER BY id
-        FOR UPDATE
+        FOR NO KEY UPDATE
     """
     with conn.cursor() as cur:
         cur.execute(sql, (sorted(machine_ids),))
@@ -142,7 +151,7 @@ def lock_operator_for_update(conn: psycopg.Connection, operator_id: int) -> dict
         SELECT id
         FROM users
         WHERE id = %s AND is_active = TRUE AND on_leave = FALSE
-        FOR UPDATE
+        FOR NO KEY UPDATE
     """
     with conn.cursor() as cur:
         cur.execute(sql, (operator_id,))
@@ -204,6 +213,7 @@ def insert_booking(
     start_at: datetime,
     end_at: datetime,
     rate: Decimal,
+    group_discount_pct: Decimal,
     job_code: str,
     queue_no: int,
     created_by: int,
@@ -211,10 +221,10 @@ def insert_booking(
     sql = """
         INSERT INTO bookings (
             farmer_id, field_id, machine_type_id, machine_id, tractor_id,
-            operator_id, crop, start_at, end_at, rate, status,
+            operator_id, crop, start_at, end_at, rate, group_discount_pct, status,
             job_code, queue_no, created_by
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'booked', %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'booked', %s, %s, %s)
         RETURNING id
     """
     with conn.cursor() as cur:
@@ -231,6 +241,7 @@ def insert_booking(
                 start_at,
                 end_at,
                 rate,
+                group_discount_pct,
                 job_code,
                 queue_no,
                 created_by,

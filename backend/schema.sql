@@ -72,36 +72,42 @@ CREATE TABLE IF NOT EXISTS machines (
 );
 
 CREATE TABLE IF NOT EXISTS bookings (
-    id               INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    farmer_id        INTEGER NOT NULL REFERENCES users(id),
-    field_id         INTEGER NOT NULL REFERENCES fields(id),
-    machine_type_id  INTEGER NOT NULL REFERENCES machine_types(id),
-    machine_id       INTEGER NOT NULL REFERENCES machines(id),
-    tractor_id       INTEGER REFERENCES machines(id),
-    operator_id      INTEGER REFERENCES users(id),
-    crop             VARCHAR(50),
-    start_at         TIMESTAMPTZ NOT NULL,
-    end_at           TIMESTAMPTZ NOT NULL,
-    rate             NUMERIC(10,2) NOT NULL,
-    status           VARCHAR(20) NOT NULL DEFAULT 'booked',
-    job_code         VARCHAR(4) NOT NULL,
-    queue_no         INTEGER NOT NULL,
-    created_by       INTEGER NOT NULL REFERENCES users(id),
-    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+    id                  INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    farmer_id           INTEGER NOT NULL REFERENCES users(id),
+    field_id            INTEGER NOT NULL REFERENCES fields(id),
+    machine_type_id     INTEGER NOT NULL REFERENCES machine_types(id),
+    machine_id          INTEGER NOT NULL REFERENCES machines(id),
+    tractor_id          INTEGER REFERENCES machines(id),
+    operator_id         INTEGER REFERENCES users(id),
+    crop                VARCHAR(50),
+    start_at            TIMESTAMPTZ NOT NULL,
+    end_at              TIMESTAMPTZ NOT NULL,
+    rate                NUMERIC(10,2) NOT NULL,
+    group_discount_pct  NUMERIC(5,2) NOT NULL DEFAULT 0 CHECK (group_discount_pct BETWEEN 0 AND 100),
+    status              VARCHAR(20) NOT NULL DEFAULT 'booked',
+    job_code            VARCHAR(4) NOT NULL,
+    queue_no            INTEGER NOT NULL,
+    created_by          INTEGER NOT NULL REFERENCES users(id),
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS job_logs (
-    id             INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    booking_id     INTEGER NOT NULL REFERENCES bookings(id),
-    started_at     TIMESTAMPTZ NOT NULL,
-    start_meter    NUMERIC(10,2) NOT NULL,
-    ended_at       TIMESTAMPTZ,
-    end_meter      NUMERIC(10,2),
-    acres_covered  NUMERIC(10,2),
-    photo_path     VARCHAR(255),
-    paused_at      TIMESTAMPTZ,
-    stuck_minutes  INTEGER NOT NULL DEFAULT 0,
-    created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+    id                  INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    booking_id          INTEGER NOT NULL UNIQUE REFERENCES bookings(id),
+    started_at          TIMESTAMPTZ NOT NULL,
+    start_meter         NUMERIC(10,2) NOT NULL,
+    ended_at            TIMESTAMPTZ,
+    end_meter           NUMERIC(10,2),
+    acres_covered       NUMERIC(10,2),
+    photo_path          VARCHAR(255),
+    paused_at           TIMESTAMPTZ,
+    pause_reason        VARCHAR(20),
+    stuck_minutes       INTEGER NOT NULL DEFAULT 0,
+    stuck_seconds       NUMERIC(14,6) NOT NULL DEFAULT 0 CHECK (stuck_seconds >= 0),
+    billable_hours      NUMERIC(10,2) CHECK (billable_hours >= 0),
+    last_event_at       TIMESTAMPTZ,
+    last_meter_reading  NUMERIC(10,2),
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS diesel_entries (
@@ -115,38 +121,45 @@ CREATE TABLE IF NOT EXISTS diesel_entries (
 );
 
 CREATE TABLE IF NOT EXISTS repairs (
-    id           INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    machine_id   INTEGER NOT NULL REFERENCES machines(id),
-    type         VARCHAR(20) NOT NULL,
-    issue        TEXT NOT NULL,
-    cost         NUMERIC(10,2) NOT NULL DEFAULT 0,
-    status       VARCHAR(20) NOT NULL DEFAULT 'open',
-    reported_by  INTEGER NOT NULL REFERENCES users(id),
-    completed_at TIMESTAMPTZ,
-    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+    id                  INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    machine_id          INTEGER NOT NULL REFERENCES machines(id),
+    related_booking_id  INTEGER REFERENCES bookings(id),
+    type                VARCHAR(20) NOT NULL,
+    issue               TEXT NOT NULL,
+    cost                NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (cost >= 0),
+    status              VARCHAR(20) NOT NULL DEFAULT 'open',
+    reported_by         INTEGER NOT NULL REFERENCES users(id),
+    completed_at        TIMESTAMPTZ,
+    completion_details  TEXT,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS tool_rentals (
-    id             INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    machine_id     INTEGER NOT NULL REFERENCES machines(id),
-    farmer_id      INTEGER NOT NULL REFERENCES users(id),
-    out_at         TIMESTAMPTZ NOT NULL,
-    due_at         TIMESTAMPTZ NOT NULL,
-    returned_at    TIMESTAMPTZ,
-    condition_out  TEXT NOT NULL,
-    condition_in   TEXT,
-    deposit        NUMERIC(10,2) NOT NULL DEFAULT 1000,
-    late_fee       NUMERIC(10,2) NOT NULL DEFAULT 0,
-    damage_fee     NUMERIC(10,2) NOT NULL DEFAULT 0,
-    refund         NUMERIC(10,2),
-    created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+    id               INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    machine_id       INTEGER NOT NULL REFERENCES machines(id),
+    farmer_id        INTEGER NOT NULL REFERENCES users(id),
+    out_at           TIMESTAMPTZ NOT NULL,
+    due_at           TIMESTAMPTZ NOT NULL,
+    returned_at      TIMESTAMPTZ,
+    booked_days      NUMERIC(10,2) NOT NULL,
+    rental_rate      NUMERIC(10,2) NOT NULL,
+    late_fee_rate    NUMERIC(10,2) NOT NULL,
+    condition_out    TEXT NOT NULL,
+    condition_in     TEXT,
+    deposit          NUMERIC(10,2) NOT NULL DEFAULT 1000 CHECK (deposit >= 0),
+    rental_charge    NUMERIC(10,2),
+    late_fee         NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (late_fee >= 0),
+    damage_fee       NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (damage_fee >= 0),
+    deposit_applied  NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (deposit_applied >= 0),
+    refund           NUMERIC(10,2),
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS bills (
     id              INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     farmer_id       INTEGER NOT NULL REFERENCES users(id),
-    booking_id      INTEGER REFERENCES bookings(id),
-    tool_rental_id  INTEGER REFERENCES tool_rentals(id),
+    booking_id      INTEGER UNIQUE REFERENCES bookings(id),
+    tool_rental_id  INTEGER UNIQUE REFERENCES tool_rentals(id),
     description     TEXT NOT NULL,
     qty             NUMERIC(10,2) NOT NULL,
     unit            VARCHAR(10) NOT NULL,
@@ -155,13 +168,14 @@ CREATE TABLE IF NOT EXISTS bills (
     amount          NUMERIC(10,2) NOT NULL,
     paid_amount     NUMERIC(10,2) NOT NULL DEFAULT 0,
     status          VARCHAR(20) NOT NULL DEFAULT 'unpaid',
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (paid_amount >= 0 AND paid_amount <= amount)
 );
 
 CREATE TABLE IF NOT EXISTS payments (
     id           INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     bill_id      INTEGER NOT NULL REFERENCES bills(id),
-    amount       NUMERIC(10,2) NOT NULL,
+    amount       NUMERIC(10,2) NOT NULL CHECK (amount > 0),
     mode         VARCHAR(10) NOT NULL,
     received_by  INTEGER NOT NULL REFERENCES users(id),
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -230,9 +244,8 @@ CREATE INDEX IF NOT EXISTS ix_bookings_machine_start ON bookings (machine_id, st
 CREATE INDEX IF NOT EXISTS ix_bookings_operator_start ON bookings (operator_id, start_at);
 CREATE INDEX IF NOT EXISTS ix_bills_farmer_id ON bills (farmer_id);
 CREATE INDEX IF NOT EXISTS ix_bills_status ON bills (status);
-CREATE INDEX IF NOT EXISTS ix_bills_booking_id ON bills (booking_id);
 CREATE INDEX IF NOT EXISTS ix_payments_bill_id ON payments (bill_id);
-CREATE INDEX IF NOT EXISTS ix_job_logs_booking_id ON job_logs (booking_id);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_rental_per_tool ON tool_rentals (machine_id) WHERE returned_at IS NULL;
 CREATE INDEX IF NOT EXISTS ix_fields_farmer_id ON fields (farmer_id);
 CREATE INDEX IF NOT EXISTS ix_bookings_farmer_id ON bookings (farmer_id);
 CREATE INDEX IF NOT EXISTS ix_notifications_user_id ON notifications (user_id);

@@ -1,0 +1,134 @@
+from dataclasses import replace
+from datetime import datetime
+
+from config import IST
+from core.audit import log_action
+from core.errors import Conflict, InvalidInput, NotFound, rule_errors_as
+from queries import repairs as repairs_q
+from rules.machine_maintenance import (
+    RepairRecord,
+    availability_status_for_counts,
+    complete_repair,
+    complete_service,
+    create_machine_maintenance,
+    report_breakdown,
+    start_service,
+)
+from services.notifications import trigger_repair_alerts
+
+
+def maintenance_state(machine, active_jobs):
+    with rule_errors_as(Conflict):
+        return create_machine_maintenance(
+            machine["id"], machine["engine_hours"], machine["service_interval_hours"],
+            machine["service_due_at_hours"], active_jobs,
+        )
+
+
+def find_status(conn, machine):
+    open_work = repairs_q.count_open_work(conn, machine["id"])
+    state = maintenance_state(machine, open_work["jobs"])
+    availability = availability_status_for_counts(
+        state.service_status, open_work["breakdowns"], open_work["jobs"], open_work["services"]
+    )
+    return availability if availability in ("available", "busy") else "in_repair"
+
+
+def refresh_availability(conn, machine_id):
+    status = find_status(conn, repairs_q.lock_machine(conn, machine_id))
+    repairs_q.set_machine_status(conn, machine_id, status)
+    return status
+
+
+def list_repairs(conn, reporter_id):
+    return repairs_q.list_repairs(conn, reporter_id)
+
+
+def find_related_booking(affected, operator_id, booking_id):
+    if operator_id is None and booking_id is None:
+        return None
+    running_first = sorted(affected, key=lambda row: row["status"] != "in_progress")
+    for row in running_first:
+        if booking_id in (None, row["id"]) and operator_id in (None, row["operator_id"]):
+            return row["id"]
+    raise NotFound("No matching job was found for this machine")
+
+
+def report_machine_breakdown(conn, user, operator_id, data):
+    reported_at = data.reported_at or datetime.now(IST)
+    with conn.transaction():
+        affected = repairs_q.lock_affected_bookings(conn, data.machine_id)
+        booking_id = find_related_booking(affected, operator_id, data.booking_id)
+        machine = repairs_q.lock_machine(conn, data.machine_id)
+        if machine is None:
+            raise NotFound("Machine not found")
+        with rule_errors_as(InvalidInput):
+            report_breakdown(
+                maintenance_state(machine, 0), "new", data.issue, reported_at, booking_id
+            )
+
+        repair_id = repairs_q.insert_repair(
+            conn, data.machine_id, booking_id, "breakdown", data.issue.strip(), data.cost,
+            user["id"], reported_at,
+        )
+        repairs_q.set_machine_status(conn, data.machine_id, "in_repair")
+        messages = trigger_repair_alerts(conn, data.machine_id)
+        details = {"machine_id": data.machine_id, "type": "breakdown", "issue": data.issue}
+        log_action(conn, user, "repairs", repair_id, "create", details)
+        repair = repairs_q.find_repair(conn, repair_id)
+    return {**repair, "machine_status": "in_repair", "notified_count": len(messages)}, messages
+
+
+def start_machine_service(conn, user, data):
+    started_at = data.reported_at or datetime.now(IST)
+    with conn.transaction():
+        machine = repairs_q.lock_machine(conn, data.machine_id)
+        if machine is None:
+            raise NotFound("Machine not found")
+        open_work = repairs_q.count_open_work(conn, data.machine_id)
+        if open_work["services"]:
+            raise Conflict("A service is already in progress")
+        with rule_errors_as(Conflict):
+            start_service(maintenance_state(machine, open_work["jobs"]), "new", started_at)
+
+        repair_id = repairs_q.insert_repair(
+            conn, data.machine_id, None, "service", data.issue.strip(), data.cost,
+            user["id"], started_at,
+        )
+        repairs_q.set_machine_status(conn, data.machine_id, "in_repair")
+        details = {"machine_id": data.machine_id, "type": "service", "issue": data.issue}
+        log_action(conn, user, "repairs", repair_id, "create", details)
+        repair = repairs_q.find_repair(conn, repair_id)
+    return {**repair, "machine_status": "in_repair", "notified_count": 0}
+
+
+def complete_machine_repair(conn, user, reporter_id, repair_id, data):
+    completed_at = data.completed_at or datetime.now(IST)
+    with conn.transaction():
+        repair = repairs_q.find_repair(conn, repair_id, reporter_id)
+        if repair is None or data.machine_id not in (None, repair["machine_id"]):
+            raise NotFound("Repair not found")
+        machine = repairs_q.lock_machine(conn, repair["machine_id"])
+        open_work = repairs_q.count_open_work(conn, machine["id"])
+        state = maintenance_state(machine, open_work["jobs"])
+        cost = repair["cost"] if data.cost is None else data.cost
+        details = data.completion_details.strip()
+        with rule_errors_as(Conflict):
+            if repair["type"] == "service":
+                state = start_service(state, repair_id, repair["created_at"])
+                state = complete_service(state, repair_id, completed_at, details, cost)
+            else:
+                record = RepairRecord(
+                    repair_id, machine["id"], repair["issue"], repair["created_at"]
+                )
+                state = replace(state, repairs=(record,))
+                state = complete_repair(state, repair_id, completed_at, details, cost)
+
+        if not repairs_q.complete_repair(conn, repair_id, cost, completed_at, details):
+            raise Conflict("This repair is already done")
+        repairs_q.set_service_due(conn, machine["id"], state.service_due_at_hours)
+        status = refresh_availability(conn, machine["id"])
+        changes = {"state": "done", "cost": cost, "machine_status": status}
+        log_action(conn, user, "repairs", repair_id, "update", changes)
+        repair = repairs_q.find_repair(conn, repair_id)
+    return {**repair, "machine_status": status}

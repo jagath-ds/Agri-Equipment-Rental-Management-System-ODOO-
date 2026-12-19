@@ -1,28 +1,37 @@
-# Member 3 SQL integration notes
+# Member 3: how the code is organised
 
-## File map
+| Folder | What is inside |
+|---|---|
+| `backend/rules/` | Pure calculations: bills, job steps, servicing, tool charges. No database, no web. |
+| `backend/services/` | `jobs.py`, `bills.py`, `payments.py`, `repairs.py`, `tools.py`, `diesel.py`: check who may act, call the rules, save everything together |
+| `backend/queries/` | The SQL, in files with the same names |
+| `backend/routers/`, `backend/schemas/` | The addresses, and the allowed shape of each request |
+| `backend/tests/test_rules_*.py` | Tests for the calculations |
+| `backend/tests/test_operations.py` | Tests for the whole loop, from booking to payment |
+| `backend/tests/test_two_at_once.py` | Two people doing the same thing at the same moment |
 
-- `member3/business_logic/` is the persistence-free rule layer. Billing, job transitions, diesel validation, machine maintenance, and tool settlements remain ordinary Python and continue to be covered by unit tests.
-- `backend/schemas/member3.py` validates request payloads, including Decimal quantities, non-negative charges, allowed payment modes, and a four-digit confirmation code stored as text.
-- `backend/routers/member3.py` maps v4 `/api/...` requests to services. Its factory accepts Member 1's `get_db`, `allow(module, action)`, and `log_action` callables, then reads the returned `Access.user` and `Access.scope`. It remains unmounted in `backend/main.py` until the Member 3 schema proposal is approved and applied.
-- `backend/services/member3/` coordinates each business action. Services check ownership/state, call pure business rules, group writes in transactions, and write audit records.
-- `backend/repositories/member3/` contains static PostgreSQL statements and small `conn.execute(statement, values)` functions. No billing formula or API response logic lives in these repositories.
-- `docs/proposed_member3_migration_001.sql` is only a proposal. It is not loaded on application startup and has not been executed.
-- `tests/test_member3_postgres_repositories.py` checks that values are bound separately and that the application requests row locks/unique constraints.
-- `tests/test_member3_postgres_integration.py` contains real database tests. It requires `MEMBER3_TEST_DATABASE_URL`, verifies the database name contains `test`, then uses and drops only a uniquely named schema created by that test run.
+## How the SQL is safe
 
-## How the SQL works
+The SQL text and the values are sent to Postgres separately. In
+`conn.execute("... WHERE id = %s", (bill_id,))`, the `%s` is a place for a value. Even if someone types
+`'; DROP TABLE bills; --`, Postgres receives it as a piece of text, not as a command.
 
-Psycopg accepts SQL text and values as separate arguments. A repository call like `conn.execute(GET_BILL_SQL, (bill_id, farmer_id))` uses the fixed SQL text `WHERE id = %s AND farmer_id = %s`; `%s` is a value placeholder. Even if a submitted value contains text such as `'; DROP TABLE bills; --`, PostgreSQL receives that whole string as one value, not as SQL syntax. The code never pastes user input into the query string.
+## How two people cannot spoil each other's work
 
-`SELECT ... FOR UPDATE` locks a row until its transaction ends. In `payments.py`, the service locks one bill, checks the current paid amount, inserts the payment, updates the bill status, then records an audit event. If any of those writes fails, the transaction rolls them all back. Two payment requests for the same bill therefore take turns checking the same balance. Tool checkout similarly locks the machine before checking its active rental; a partial unique index is an additional database guard.
+`FOR NO KEY UPDATE` locks a row until the transaction ends. Two payments for one bill take turns, so
+together they can never be more than the bill. It is used instead of `FOR UPDATE` because it still lets
+other tables point to the row. With `FOR UPDATE`, a breakdown report and a diesel entry for the same job
+could block each other forever.
 
-The proposed unique booking-bill index is necessary because row locks alone cannot guarantee uniqueness if a separate code path skips the same lock. Member 1 must review existing duplicate rows and approve the migration before it is applied.
+The database adds a second guard: one job log and one bill per booking, one open rental per tool, and no
+bill that is paid more than its amount.
 
-## Current integration boundary
+## Running the "two at once" tests
 
-Member 1's `backend/database.py` is the one Psycopg 3 pool used by the team. Member 3 does not create another pool. The real JWT/RBAC provider now exists on Member 1's branch; Member 3 routes consume its `allow` dependency and `Access` record scope through explicit own/all checks and bound repository queries. Each write service calls Member 1's shared audit helper when the router supplies it. Member 2's notification hook is represented by a thin injected adapter; the Member 2 package itself is not merged. Member 1's app imports top-level modules from the `backend` working directory, whereas Member 3 currently imports the repo-root `backend` and `member3` packages. The shared launch path/package configuration must be reconciled before `backend.routers.member3` can be mounted. Before mounting, Member 1 must approve/apply the proposed schema migration and the team must settle notification and tool fee policies.
+They save real rows in a temporary schema, so they run only on a database with "test" in its name:
 
-## Verification state
-
-The Member 3 unit/router/repository safety suite can run locally without PostgreSQL. Member 1's integration/RBAC test module requires a real PostgreSQL connection and its test setup writes test rows; it was not run against a dummy or shared database. The three Member 3 PostgreSQL integration tests are opt-in and skipped without a dedicated test URL. A skipped PostgreSQL test is not a pass and does not verify database behavior.
+```bat
+"C:\Program Files\PostgreSQL\18\bin\createdb.exe" -U postgres dharti_test
+set TEST_DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/dharti_test
+python -m pytest tests/test_two_at_once.py
+```

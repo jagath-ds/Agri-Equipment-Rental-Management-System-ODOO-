@@ -19,8 +19,8 @@ def value(conn, query, values=()):
     "table, expected",
     [
         ("roles", 5), ("villages", 40), ("users", 29), ("machines", 27),
-        ("bookings", 20), ("job_logs", 20), ("bills", 20), ("diesel_entries", 20),
-        ("repairs", 2), ("finances", 11),
+        ("bookings", 21), ("job_logs", 20), ("bills", 20), ("diesel_entries", 20),
+        ("repairs", 2), ("finances", 11), ("tool_rentals", 1),
     ],
 )
 def test_row_counts(conn, table, expected):
@@ -96,7 +96,10 @@ def test_demo_situations_exist(conn):
         "SELECT code FROM machines WHERE engine_hours >= service_due_at_hours"
     ).fetchall()
     assert overdue == [{"code": "CH-01"}]
-    assert value(conn, "SELECT code FROM machines WHERE status = 'in_repair'") == "TR-07"
+    in_repair = conn.execute(
+        "SELECT code FROM machines WHERE status = 'in_repair' ORDER BY code"
+    ).fetchall()
+    assert [row["code"] for row in in_repair] == ["CH-01", "TR-07"]
     idle = {row["code"] for row in conn.execute("""
         SELECT code FROM machines JOIN machine_types ON machine_types.id = type_id
         WHERE NOT is_small_tool AND NOT EXISTS (

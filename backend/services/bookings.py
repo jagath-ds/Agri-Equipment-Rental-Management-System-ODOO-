@@ -66,7 +66,8 @@ def create_booking(conn, access, data):
     farmer_id = access.user["id"] if access.scope == "own" else data.farmer_id
 
     with conn.transaction():
-        if not bookings_q.get_active_farmer(conn, farmer_id):
+        farmer = bookings_q.get_active_farmer(conn, farmer_id)
+        if not farmer:
             raise NotFound("Farmer not found")
         field = bookings_q.get_field_by_id(conn, data.field_id)
         if not field or field["farmer_id"] != farmer_id:
@@ -93,6 +94,7 @@ def create_booking(conn, access, data):
             start_at=start_at,
             end_at=end_at,
             rate=machine_type["rate"],
+            group_discount_pct=farmer["group_discount_pct"],
             job_code=job_code,
             queue_no=queue_no,
             created_by=access.user["id"],
@@ -111,6 +113,7 @@ def create_booking(conn, access, data):
 
 def reschedule_booking(conn, access, booking_id, start_at, end_at):
     with conn.transaction():
+        bookings_q.lock_booking(conn, booking_id)
         existing = find_booking(conn, access, booking_id)
         if existing["status"] != "booked":
             raise BadRequest("Only upcoming booked jobs can be rescheduled")
@@ -135,8 +138,9 @@ def reschedule_booking(conn, access, booking_id, start_at, end_at):
 
 def cancel_booking(conn, access, booking_id):
     with conn.transaction():
+        bookings_q.lock_booking(conn, booking_id)
         existing = find_booking(conn, access, booking_id)
-        if existing["status"] in ("done", "cancelled"):
+        if existing["status"] != "booked":
             raise BadRequest(f"Cannot cancel booking with status '{existing['status']}'")
         booking = bookings_q.cancel_booking(conn, booking_id)
 

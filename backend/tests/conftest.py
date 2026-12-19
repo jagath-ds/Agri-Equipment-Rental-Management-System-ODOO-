@@ -1,11 +1,12 @@
 from contextlib import contextmanager, nullcontext
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 import seed
-from config import settings
+from config import IST, settings
 from core.rbac import MODULES
 from core.security import create_token, hash_password
 from database import get_db, pool
@@ -14,6 +15,15 @@ from queries.common import insert_row
 
 PASSWORD = "test-pass"
 PASSWORD_HASH = hash_password(PASSWORD)
+
+ADMIN = "9826000001"
+OWNER = "9826000002"
+STAFF = "9826000003"
+OPERATOR = "9826000004"
+FARMER = "9826011001"
+OTHER = "9826011002"
+
+DAY = (datetime.now(IST) + timedelta(days=3)).date()
 
 
 @contextmanager
@@ -39,6 +49,43 @@ def seeded(client):
     with undone_connection() as conn:
         seed.fill(conn)
         yield conn
+
+
+@pytest.fixture
+def demo(client, seeded):
+    def rows(query, *values):
+        return seeded.execute(query, values).fetchall()
+
+    def ids(query):
+        return {row["name"]: row["id"] for row in rows(query)}
+
+    people = ids("SELECT phone AS name, id FROM users")
+    types = ids("SELECT name, id FROM machine_types")
+    machines = ids("SELECT code AS name, id FROM machines")
+
+    def call(phone, method, path, json=None):
+        headers = {"Authorization": f"Bearer {create_token(people[phone])}"}
+        return client.request(method, f"/api{path}", headers=headers, json=json)
+
+    def book(phone, machine, hour=8, farmer=None, **extra):
+        farmer_id = people[farmer or phone]
+        field = rows("SELECT id FROM fields WHERE farmer_id = %s ORDER BY id", farmer_id)[0]
+        return call(phone, "POST", "/bookings", {
+            "farmer_id": farmer_id, "field_id": field["id"], "machine_type_id": types[machine],
+            "start_at": f"{DAY}T{hour:02d}:00:00", "end_at": f"{DAY}T{hour + 2:02d}:00:00", **extra,
+        })
+
+    def machine(code):
+        return rows("SELECT * FROM machines WHERE code = %s", code)[0]
+
+    def outgoing_sms():
+        return rows("SELECT phone, text, user_id FROM sms_messages WHERE direction = 'out' ORDER BY id")
+
+    with seeded.transaction(force_rollback=True):
+        yield SimpleNamespace(
+            conn=seeded, people=people, types=types, machines=machines, call=call, rows=rows,
+            book=book, machine=machine, outgoing_sms=outgoing_sms,
+        )
 
 
 @pytest.fixture

@@ -11,17 +11,23 @@ from core.errors import AppError
 from database import create_tables, pool
 from routers import (
     auth,
+    bills,
     bookings,
     callbacks,
+    diesel,
     fields,
     finances,
+    jobs,
     logs,
     master_data,
     notifications,
+    payments,
     permissions,
+    repairs,
     reports,
     sms,
     system,
+    tools,
     users,
 )
 
@@ -79,6 +85,12 @@ app.include_router(fields.router)
 app.include_router(bookings.router)
 app.include_router(callbacks.router)
 app.include_router(notifications.router)
+app.include_router(jobs.router)
+app.include_router(diesel.router)
+app.include_router(repairs.router)
+app.include_router(tools.router)
+app.include_router(bills.router)
+app.include_router(payments.router)
 app.include_router(reports.router)
 app.include_router(finances.router)
 app.include_router(sms.router)

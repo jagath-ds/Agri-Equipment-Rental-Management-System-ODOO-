@@ -1,6 +1,9 @@
-# Member 1: core backend
+# Dharti Agri Rentals: backend
 
-Login, permissions, admin, demo data, owner reports and SMS for Dharti Agri Rentals.
+- **Member 1:** login, permissions, admin, demo data, owner reports and SMS
+- **Member 2:** fields, bookings, callbacks and alerts
+- **Member 3:** jobs, bills, payments, repairs, tools and diesel (see `docs/member3-api-contract.md`)
+
 FastAPI and PostgreSQL, with plain SQL (no ORM).
 
 ## Set up (Command Prompt, from the `backend` folder)
@@ -23,7 +26,8 @@ python seed.py
 python -m uvicorn main:app --reload
 ```
 
-`python seed.py` **wipes the database** and fills it with demo data.
+`python seed.py` **wipes the database**, builds the tables again and fills them with demo data.
+Run it after every pull that changes `schema.sql`.
 All routes are listed at http://127.0.0.1:8000/docs.
 
 ## Demo logins
@@ -54,7 +58,8 @@ A request passes through them in this order: `routers` → `services` → `queri
 | Folder | What is inside |
 |---|---|
 | `routers/` | The web addresses. They read the request and send the answer. No SQL. |
-| `services/` | The rules and the maths. No SQL. |
+| `services/` | Who may do what, and what happens when. No SQL. |
+| `rules/` | Pure calculations for jobs, bills, servicing and tools. No SQL, no web. |
 | `queries/` | All the SQL. Values always go through `%s`, so input can never become a command. |
 | `schemas/` | The allowed shape of each request and response. |
 | `core/` | Shared by everyone: login, permissions (`allow`), own rows (`apply_scope`), history (`log_action`). |
