@@ -11,6 +11,12 @@ logger = logging.getLogger(__name__)
 
 ACTIONS = ("create", "read", "update", "delete")
 
+MODULES = (
+    "bookings", "fields", "farmers", "callbacks", "machines", "tools", "jobs",
+    "diesel", "repairs", "bills", "payments", "notifications", "finances",
+    "reports", "users", "permissions", "logs",
+)
+
 OWNER_FILTERS = {
     "bookings": {
         "farmer": "bookings.farmer_id = %s",
@@ -52,6 +58,20 @@ def allow(module, action):
         return Access(user=user, scope=permission["scope"])
 
     return check
+
+
+def allow_all(module, action):
+    def check(access=Depends(allow(module, action))):
+        if access.scope != "all":
+            raise HTTPException(403, "You are not allowed to do this.")
+        return access
+
+    return check
+
+
+def can_all(conn, user, module, action):
+    permission = permissions_q.find_permission(conn, user["role_id"], module)
+    return bool(permission and permission[f"can_{action}"] and permission["scope"] == "all")
 
 
 def apply_scope(module, access):

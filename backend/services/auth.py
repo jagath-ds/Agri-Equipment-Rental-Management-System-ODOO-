@@ -1,12 +1,7 @@
-import re
-
 from core.security import create_token, verify_password
 from queries import permissions as permissions_q
 from queries import users as users_q
-
-
-def clean_phone(phone):
-    return re.sub(r"[^0-9]", "", phone)[-10:]
+from schemas.common import clean_phone
 
 
 def role_of(user):

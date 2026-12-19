@@ -89,4 +89,5 @@ The tests never commit, so they leave nothing in the database.
 
 - The `notifications` module was added to the own-rows rules, because the frontend contract uses it.
 - There is no limit on wrong login attempts yet.
+- `users` also has `name_hi` and `preferred_lang`, added in Phase 3 for the Hindi screens.
 - There are no users until the seed script (Phase 4), so a real login needs that first.

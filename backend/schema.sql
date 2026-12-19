@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS villages (
 CREATE TABLE IF NOT EXISTS users (
     id                  INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name                VARCHAR(100) NOT NULL,
+    name_hi             VARCHAR(100),
+    preferred_lang      VARCHAR(2) NOT NULL DEFAULT 'hi',
     phone               VARCHAR(15) NOT NULL UNIQUE,
     password_hash       VARCHAR(255) NOT NULL,
     role_id             INTEGER NOT NULL REFERENCES roles(id),
@@ -120,6 +122,7 @@ CREATE TABLE IF NOT EXISTS repairs (
     cost         NUMERIC(10,2) NOT NULL DEFAULT 0,
     status       VARCHAR(20) NOT NULL DEFAULT 'open',
     reported_by  INTEGER NOT NULL REFERENCES users(id),
+    completed_at TIMESTAMPTZ,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -173,6 +176,7 @@ CREATE TABLE IF NOT EXISTS finances (
     due_date       DATE NOT NULL,
     status         VARCHAR(20) NOT NULL DEFAULT 'pending',
     interest_part  NUMERIC(10,2),
+    paid_at        TIMESTAMPTZ,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

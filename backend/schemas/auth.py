@@ -25,6 +25,8 @@ class LoginResponse(BaseModel):
 
 
 class MeUser(LoginUser):
+    name_hi: str | None
+    preferred_lang: str
     village: str | None
     is_active: bool
 

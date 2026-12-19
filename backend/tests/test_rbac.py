@@ -1,17 +1,13 @@
 from datetime import timedelta
-from types import SimpleNamespace
 
 import pytest
 from fastapi import Depends, HTTPException
-from fastapi.testclient import TestClient
 
 from core.audit import log_action
 from core.rbac import Access, allow, apply_scope
-from core.security import create_token, hash_password
-from database import get_db, pool
+from database import get_db
 from main import app
-
-PASSWORD = "test-pass"
+from tests.conftest import PASSWORD
 
 
 @app.get("/test/bookings/{booking_id}")
@@ -28,96 +24,6 @@ def read_booking(booking_id: int, conn=Depends(get_db), access=Depends(allow("bo
 @app.get("/test/users")
 def admin_only(access=Depends(allow("users", "read"))):
     return {"ok": True}
-
-
-def insert(conn, sql, values):
-    return conn.execute(sql + " RETURNING id", values).fetchone()["id"]
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app) as test_client:
-        yield test_client
-
-
-@pytest.fixture
-def t(client):
-    with pool.connection() as conn:
-        app.dependency_overrides[get_db] = lambda: conn
-        try:
-            password_hash = hash_password(PASSWORD)
-            roles = {}
-            for name in ("admin", "farmer"):
-                roles[name] = insert(
-                    conn,
-                    "INSERT INTO roles (name) VALUES (%s) "
-                    "ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name",
-                    [name],
-                )
-                conn.execute("DELETE FROM permissions WHERE role_id = %s", [roles[name]])
-
-            add_permission = (
-                "INSERT INTO permissions (role_id, module, can_read, scope) VALUES (%s, %s, TRUE, %s)"
-            )
-            insert(conn, add_permission, [roles["admin"], "users", "all"])
-            insert(conn, add_permission, [roles["admin"], "bookings", "all"])
-            insert(conn, add_permission, [roles["farmer"], "bookings", "own"])
-
-            def add_user(name, phone, role):
-                return insert(
-                    conn,
-                    "INSERT INTO users (name, phone, password_hash, role_id) VALUES (%s, %s, %s, %s)",
-                    [name, phone, password_hash, roles[role]],
-                )
-
-            admin = add_user("Test Admin", "0000000001", "admin")
-            farmer = add_user("Test Farmer", "0000000002", "farmer")
-            other = add_user("Other Farmer", "0000000003", "farmer")
-
-            village = insert(
-                conn,
-                "INSERT INTO villages (name, district, bigha_to_acre) VALUES (%s, %s, %s)",
-                ["Test", "Indore", "0.625"],
-            )
-            field = insert(
-                conn,
-                "INSERT INTO fields (farmer_id, village_id, name, acres) VALUES (%s, %s, %s, %s)",
-                [farmer, village, "Test", 2],
-            )
-            machine_type = insert(
-                conn,
-                "INSERT INTO machine_types (name, unit, rate) VALUES (%s, %s, %s)",
-                ["Test type", "hour", 1000],
-            )
-            machine = insert(
-                conn,
-                "INSERT INTO machines (type_id, code) VALUES (%s, %s)",
-                [machine_type, "TEST-01"],
-            )
-            booking = insert(
-                conn,
-                """
-                INSERT INTO bookings (farmer_id, field_id, machine_type_id, machine_id,
-                                      start_at, end_at, rate, job_code, queue_no, created_by)
-                VALUES (%s, %s, %s, %s, now(), now(), 1000, '0427', 1, %s)
-                """,
-                [farmer, field, machine_type, machine, farmer],
-            )
-
-            def get(path, user_id):
-                headers = {"Authorization": f"Bearer {create_token(user_id)}"}
-                return client.get(path, headers=headers)
-
-            def login(phone, password):
-                return client.post("/api/auth/login", json={"phone": phone, "password": password})
-
-            yield SimpleNamespace(
-                client=client, conn=conn, get=get, login=login,
-                admin=admin, farmer=farmer, other=other, booking=booking, roles=roles,
-            )
-        finally:
-            app.dependency_overrides.clear()
-            conn.rollback()
 
 
 def test_login_then_me(t):
