@@ -17,7 +17,7 @@ env/
 .coverage
 htmlcov/
 
-# Local databases & runtime uploads
+# Local databases and runtime uploads
 *.db
 *.sqlite
 *.sqlite3
