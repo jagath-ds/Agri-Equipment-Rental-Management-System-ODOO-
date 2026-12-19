@@ -16,6 +16,10 @@ class JobPause(BaseModel):
     meter_reading: NotNegative | None = None
 
 
+class JobResume(BaseModel):
+    meter_reading: NotNegative | None = None
+
+
 class JobEnd(BaseModel):
     meter_reading: NotNegative
     actual_acres: NotNegative

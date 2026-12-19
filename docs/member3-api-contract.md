@@ -9,7 +9,7 @@ All routes start with `/api`. Times are Indian time (`+05:30`) and amounts are n
 | `GET /jobs/{booking_id}` | jobs: read | One job |
 | `POST /jobs/{booking_id}/start` | jobs: update | `{meter_reading}` |
 | `POST /jobs/{booking_id}/pause` | jobs: update | `{reason: "stuck" or "breakdown", meter_reading?}`, answers with `needs_breakdown_report` and `machine_ids` |
-| `POST /jobs/{booking_id}/resume` | jobs: update | No body |
+| `POST /jobs/{booking_id}/resume` | jobs: update | `{meter_reading?}`, the body may be left out |
 | `POST /jobs/{booking_id}/end` | jobs: update | `{meter_reading, actual_acres, confirmation_code, photo_reference?}`, makes the bill |
 | `GET /diesel`, `POST /diesel` | diesel: read, create | `{machine_id, litres, cost, booking_id?, recorded_at?}` |
 | `GET /repairs` | repairs: read | Open repairs first |
@@ -17,7 +17,7 @@ All routes start with `/api`. Times are Indian time (`+05:30`) and amounts are n
 | `POST /repairs/{repair_id}/done` | repairs: update | `{cost?, completion_details?}` |
 | `GET /tools` | tools: read, all rows | `{tools, rentals}`, with `late_days` for every tool that is out |
 | `POST /tools/checkout` | tools: create | `{machine_id, farmer_id, days_booked, condition_out}` |
-| `POST /tools/rentals/{rental_id}/checkin` | tools: update, all rows | `{condition_in, damage_fee?, assessed_late_days?, cleared_for_rental?}` |
+| `POST /tools/rentals/{rental_id}/checkin` | tools: update, all rows | `{condition_in, damage_fee?, assessed_late_days?, late_days_reason?, cleared_for_rental?}` |
 | `GET /bills`, `GET /bills/{bill_id}` | bills: read | The list comes with `{summary: {total_due, total_paid, count}, items}` |
 | `POST /bills/remind` | bills: update, all rows | `{bill_id}`, sends an app message and an SMS |
 | `GET /payments`, `POST /payments` | payments: read, create | `{bill_id, amount, mode: "cash" or "upi"}` |
@@ -36,6 +36,9 @@ The machine list and "mark serviced" are in `routers/master_data.py`.
 - A machine is in repair while a breakdown or service is open, or when its service is due.
 - A breakdown asks every farmer with a later booking on that machine: KEEP, NEW or CANCEL.
 - An operator can report a breakdown only for a machine they have a job with. The job is found for them.
+- **Ask for the meter reading at pause and at resume.** With both, stuck time is what the meter moved in
+  between, so a pause with the engine off takes nothing off the bill. If one is missing, clock time is used.
+  Ending a paused job uses the end meter as the second reading.
 - If a pause is longer than the time on the meter, the job is billed for 0 hours instead of being refused.
 - A job billed by the acre needs more than 0 acres. A bill of Rs 0 is saved as paid.
 - Pausing with the reason "breakdown" does not report a repair, because only the operator knows which of
@@ -53,5 +56,6 @@ The machine list and "mark serviced" are in `routers/master_data.py`.
 ## To confirm with the team
 
 - Every day that has started after the due time counts as a full late day. Staff can send another
-  number, but not 0: late fees cannot be waived completely. Should they be?
+  number, or 0 to waive the fee, but only with `late_days_reason`. The counted days and the reason are kept
+  in the history.
 - A damaged tool stays "in repair" until staff mark it as available.

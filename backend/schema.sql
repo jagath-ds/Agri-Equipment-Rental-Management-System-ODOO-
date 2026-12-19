@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS job_logs (
     photo_path          VARCHAR(255),
     paused_at           TIMESTAMPTZ,
     pause_reason        VARCHAR(20),
+    paused_meter        NUMERIC(10,2),
     stuck_minutes       INTEGER NOT NULL DEFAULT 0,
     stuck_seconds       NUMERIC(14,6) NOT NULL DEFAULT 0 CHECK (stuck_seconds >= 0),
     billable_hours      NUMERIC(10,2) CHECK (billable_hours >= 0),
@@ -239,6 +240,8 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     details     JSONB,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+ALTER TABLE job_logs ADD COLUMN IF NOT EXISTS paused_meter NUMERIC(10,2);
 
 CREATE INDEX IF NOT EXISTS ix_bookings_machine_start ON bookings (machine_id, start_at);
 CREATE INDEX IF NOT EXISTS ix_bookings_operator_start ON bookings (operator_id, start_at);

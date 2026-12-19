@@ -73,9 +73,14 @@ def check_in_small_tool(conn, user, rental_id, data):
         if row["returned_at"] is not None:
             raise Conflict("This tool was already returned")
 
+        counted_late_days = count_late_days(row["due_at"], returned_at)
         late_days = data.assessed_late_days
         if late_days is None:
-            late_days = count_late_days(row["due_at"], returned_at)
+            late_days = counted_late_days
+        reason = (data.late_days_reason or "").strip()
+        was_changed = late_days != counted_late_days
+        if was_changed and not reason:
+            raise InvalidInput("Give a reason for changing the late days")
         rental = ToolRental(
             rental_id=row["id"],
             tool_id=row["machine_id"],
@@ -124,5 +129,8 @@ def check_in_small_tool(conn, user, rental_id, data):
         else:
             status = "in_repair"
             repairs_q.set_machine_status(conn, row["machine_id"], status)
-        log_action(conn, user, "tools", row["id"], "update", {"state": "returned", **settlement})
+        details = {"state": "returned", **settlement}
+        if was_changed:
+            details |= {"counted_late_days": counted_late_days, "late_days_reason": reason}
+        log_action(conn, user, "tools", row["id"], "update", details)
     return {"rental": saved, "settlement": settlement, "bill": bill, "machine_status": status}

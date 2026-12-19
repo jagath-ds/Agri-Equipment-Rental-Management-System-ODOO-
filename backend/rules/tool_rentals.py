@@ -193,8 +193,6 @@ def check_in_tool(
         raise ValueError("checked_in_at cannot be before checkout")
     if instant <= rental.expected_return_at and late != ZERO:
         raise ValueError("late_days must be zero for an on-time return")
-    if instant > rental.expected_return_at and late <= ZERO:
-        raise ValueError("late_days must be greater than zero for a late return")
 
     late_fee = late * rental.late_fee_per_day
     bill = calculate_tool_rental_bill(

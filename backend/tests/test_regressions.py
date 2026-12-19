@@ -371,3 +371,82 @@ def test_sms_new_twice_makes_one_callback(demo):
         receive_sms(f"new-{number}", FARMER, "NEW")
         demo.conn.execute("UPDATE notifications SET created_at = now() - INTERVAL '2 days'")
     assert len(demo.rows("SELECT id FROM callbacks")) == 1
+
+
+def job_step(demo, operator, booking, step, **body):
+    return demo.call(operator, "POST", f"/jobs/{booking['id']}/{step}", body or None)
+
+
+def make_pause_two_hours_old(demo, booking):
+    demo.conn.execute(
+        "UPDATE job_logs SET started_at = started_at - INTERVAL '3 hours', "
+        "last_event_at = last_event_at - INTERVAL '2 hours', "
+        "paused_at = paused_at - INTERVAL '2 hours' WHERE booking_id = %s", [booking["id"]],
+    )
+
+
+@pytest.mark.parametrize(
+    "resume_meter, end_meter, stuck_minutes, hours",
+    [(103, 104, 0, 4), (104, 104.6, 60, 3.6), (103.1, 105, 6, 4.9)],
+)
+def test_only_engine_time_while_stuck_is_taken_off(demo, resume_meter, end_meter, stuck_minutes, hours):
+    booking = demo.book(FARMER, TRACTOR).json()
+    operator = start(demo, booking, meter=100)
+    job_step(demo, operator, booking, "pause", reason="stuck", meter_reading=103)
+    make_pause_two_hours_old(demo, booking)
+    assert job_step(demo, operator, booking, "resume", meter_reading=102).status_code == 409
+    resumed = job_step(demo, operator, booking, "resume", meter_reading=resume_meter).json()
+    assert resumed["stuck_minutes"] == stuck_minutes
+    result = end(demo, operator, booking["id"], end_meter, 3).json()
+    assert (result["billable_hours"], result["bill"]["amount"]) == (hours, hours * 1000)
+
+
+def test_ending_a_paused_job_uses_the_end_meter(demo):
+    booking = demo.book(FARMER, TRACTOR).json()
+    operator = start(demo, booking, meter=100)
+    job_step(demo, operator, booking, "pause", reason="stuck", meter_reading=103)
+    make_pause_two_hours_old(demo, booking)
+    assert end(demo, operator, booking["id"], 103, 3).json()["bill"]["amount"] == 3000
+
+
+@pytest.mark.parametrize("readings", [({"meter_reading": 103}, {}), ({}, {"meter_reading": 103})])
+def test_one_missing_reading_falls_back_to_clock_time(demo, readings):
+    at_pause, at_resume = readings
+    booking = demo.book(FARMER, TRACTOR).json()
+    operator = start(demo, booking, meter=100)
+    job_step(demo, operator, booking, "pause", reason="stuck", **at_pause)
+    make_pause_two_hours_old(demo, booking)
+    assert job_step(demo, operator, booking, "resume", **at_resume).json()["stuck_minutes"] == 120
+    assert end(demo, operator, booking["id"], 105, 3).json()["bill"]["amount"] == 3000
+
+
+def test_readings_survive_a_second_pause_without_one(demo):
+    booking = demo.book(FARMER, TRACTOR).json()
+    operator = start(demo, booking, meter=100)
+    job_step(demo, operator, booking, "pause", reason="stuck", meter_reading=102)
+    job_step(demo, operator, booking, "resume", meter_reading=103)
+    job_step(demo, operator, booking, "pause", reason="stuck")
+    make_pause_two_hours_old(demo, booking)
+    assert job_step(demo, operator, booking, "resume").json()["stuck_minutes"] == 180
+    assert end(demo, operator, booking["id"], 106, 3).json()["bill"]["amount"] == 3000
+
+
+def test_changing_late_days_needs_a_reason_and_is_logged(demo):
+    rental = demo.call(STAFF, "GET", "/tools").json()["rentals"][0]["rental_id"]
+    path = f"/tools/rentals/{rental}/checkin"
+    waive = {"condition_in": "Good", "assessed_late_days": 0}
+    assert demo.call(STAFF, "POST", path, waive).status_code == 422
+    assert demo.call(STAFF, "POST", path, {**waive, "late_days_reason": "  "}).status_code == 422
+
+    result = demo.call(STAFF, "POST", path, {**waive, "late_days_reason": "Shop was shut"}).json()
+    assert (result["settlement"]["late_fee"], result["settlement"]["refund"]) == (0, 400)
+    assert result["bill"] is None
+    details = history(demo, "tools", rental)[-1]["details"]
+    assert (details["counted_late_days"], details["late_days_reason"]) == (3, "Shop was shut")
+
+
+def test_confirming_the_counted_late_days_needs_no_reason(demo):
+    rental = demo.call(STAFF, "GET", "/tools").json()["rentals"][0]["rental_id"]
+    body = {"condition_in": "Good", "assessed_late_days": 3}
+    result = demo.call(STAFF, "POST", f"/tools/rentals/{rental}/checkin", body)
+    assert result.json()["settlement"]["late_fee"] == 900

@@ -67,6 +67,7 @@ class JobExecution:
     last_meter_reading: Decimal | None = None
     paused_at: datetime | None = None
     pause_reason: PauseReason | None = None
+    paused_meter: Decimal | None = None
     accumulated_stuck: timedelta = timedelta(0)
     ended_at: datetime | None = None
     ending_meter: Decimal | None = None
@@ -152,6 +153,8 @@ def pause_job(
     paused_at: datetime,
     meter_reading: Decimal | int | str,
     reason: PauseReason,
+    *,
+    has_reading: bool = False,
 ) -> JobExecution:
     _require_owner(job, operator_id)
     if job.state != "in_progress":
@@ -167,6 +170,7 @@ def pause_job(
         paused_at=instant,
         last_event_at=instant,
         pause_reason=reason,
+        paused_meter=meter if has_reading else None,
         last_meter_reading=meter,
     )
 
@@ -176,6 +180,8 @@ def resume_job(
     operator_id: int | str,
     resumed_at: datetime,
     meter_reading: Decimal | int | str,
+    *,
+    has_reading: bool = False,
 ) -> JobExecution:
     _require_owner(job, operator_id)
     if job.state != "paused" or job.paused_at is None:
@@ -183,20 +189,29 @@ def resume_job(
     instant = _aware(resumed_at, "resumed_at")
     instant = _require_event_time(job, instant, "resumed_at")
     meter = _checked_meter(job, meter_reading)
-    pause_duration = instant - job.paused_at
+    stuck = total_stuck_duration(job, through=instant, meter=meter if has_reading else None)
     return replace(
         job,
         state="in_progress",
         paused_at=None,
         last_event_at=instant,
         pause_reason=None,
-        accumulated_stuck=job.accumulated_stuck + pause_duration,
+        paused_meter=None,
+        accumulated_stuck=stuck,
         last_meter_reading=meter,
     )
 
 
-def total_stuck_duration(job: JobExecution, *, through: datetime | None = None) -> timedelta:
-    """Return accumulated pauses, including an open pause through `through`."""
+def total_stuck_duration(
+    job: JobExecution,
+    *,
+    through: datetime | None = None,
+    meter: Decimal | None = None,
+) -> timedelta:
+    """Return accumulated pauses, including an open pause through `through`.
+
+    With a meter reading from both ends of the pause, only engine time counts.
+    """
     total = job.accumulated_stuck
     if job.paused_at is not None:
         if through is None:
@@ -204,7 +219,10 @@ def total_stuck_duration(job: JobExecution, *, through: datetime | None = None) 
         end = _aware(through, "through")
         if end < job.paused_at:
             raise ValueError("through cannot be before paused_at")
-        total += end - job.paused_at
+        if job.paused_meter is not None and meter is not None:
+            total += timedelta(seconds=float((meter - job.paused_meter) * 3600))
+        else:
+            total += end - job.paused_at
     return total
 
 
@@ -242,7 +260,7 @@ def end_job(
     if supplied_code != job.confirmation_code:
         raise ValueError("job confirmation code is incorrect")
 
-    stuck_duration = total_stuck_duration(job, through=instant if job.state == "paused" else None)
+    stuck_duration = total_stuck_duration(job, through=instant, meter=meter)
     stuck_hours = _duration_hours(stuck_duration).quantize(Decimal("0.01"))
     engine_hours = meter - job.starting_meter
     unbilled_hours = min(stuck_hours, engine_hours)
@@ -269,6 +287,7 @@ def end_job(
         accumulated_stuck=stuck_duration,
         paused_at=None,
         pause_reason=None,
+        paused_meter=None,
         engine_hours=engine_hours,
         billable_hours=engine_hours - unbilled_hours,
         bill=bill,

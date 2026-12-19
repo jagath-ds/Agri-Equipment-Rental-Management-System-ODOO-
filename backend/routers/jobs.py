@@ -2,7 +2,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends
 
 from core.rbac import allow, own_id
 from database import get_db
-from schemas.job import JobEnd, JobPause, JobStart
+from schemas.job import JobEnd, JobPause, JobResume, JobStart
 from services import jobs as jobs_service
 from services.sms import send_all
 
@@ -42,8 +42,14 @@ def pause_job(
 
 
 @router.post("/{booking_id}/resume")
-def resume_job(booking_id: int, conn=Depends(get_db), access=Depends(allow("jobs", "update"))):
-    return jobs_service.resume_operator_job(conn, access.user, booking_id)
+def resume_job(
+    booking_id: int,
+    data: JobResume | None = None,
+    conn=Depends(get_db),
+    access=Depends(allow("jobs", "update")),
+):
+    meter = data.meter_reading if data else None
+    return jobs_service.resume_operator_job(conn, access.user, booking_id, meter)
 
 
 @router.post("/{booking_id}/end")

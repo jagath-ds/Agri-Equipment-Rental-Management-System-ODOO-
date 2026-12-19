@@ -67,6 +67,7 @@ def load_running_job(conn, user, booking_id):
         last_meter_reading=log["last_meter_reading"],
         paused_at=log["paused_at"],
         pause_reason=log["pause_reason"],
+        paused_meter=log["paused_meter"],
         accumulated_stuck=timedelta(seconds=float(log["stuck_seconds"])),
     )
     return booking, log, job
@@ -108,15 +109,16 @@ def pause_operator_job(conn, user, booking_id, meter, reason):
     paused_at = datetime.now(IST)
     with conn.transaction():
         booking, log, job = load_running_job(conn, user, booking_id)
-        meter = job.last_meter_reading if meter is None else meter
+        has_reading = meter is not None
+        meter = meter if has_reading else job.last_meter_reading
         with rule_errors_as(Conflict):
-            job = pause_job(job, user["id"], paused_at, meter, reason)
-        jobs_q.pause_job_log(conn, log["id"], paused_at, reason, job.last_meter_reading)
+            job = pause_job(job, user["id"], paused_at, meter, reason, has_reading=has_reading)
+        jobs_q.pause_job_log(conn, log["id"], job)
         machine_ids = used_machines(booking)
         already_reported = any(
             repairs_q.count_open_work(conn, machine_id)["breakdowns"] for machine_id in machine_ids
         )
-        details = {"state": "paused", "reason": reason}
+        details = {"state": "paused", "reason": reason, "meter": job.paused_meter}
         log_action(conn, user, "jobs", booking_id, "update", details)
     return {
         "job_id": booking_id, "status": "paused", "paused_at": paused_at, "reason": reason,
@@ -125,15 +127,22 @@ def pause_operator_job(conn, user, booking_id, meter, reason):
     }
 
 
-def resume_operator_job(conn, user, booking_id):
+def resume_operator_job(conn, user, booking_id, meter=None):
     resumed_at = datetime.now(IST)
     with conn.transaction():
         _, log, job = load_running_job(conn, user, booking_id)
+        has_reading = meter is not None
         with rule_errors_as(Conflict):
-            resume_job(job, user["id"], resumed_at, job.last_meter_reading)
-        paused_for = seconds(resumed_at - log["paused_at"])
-        stuck_minutes = jobs_q.resume_job_log(conn, log["id"], paused_for, resumed_at)
-        log_action(conn, user, "jobs", booking_id, "update", {"state": "in_progress"})
+            resumed = resume_job(
+                job, user["id"], resumed_at, meter if has_reading else job.last_meter_reading,
+                has_reading=has_reading,
+            )
+        stuck_for = seconds(resumed.accumulated_stuck - job.accumulated_stuck)
+        stuck_minutes = jobs_q.resume_job_log(
+            conn, log["id"], stuck_for, resumed_at, resumed.last_meter_reading
+        )
+        details = {"state": "in_progress", "meter": meter, "stuck_seconds": stuck_for}
+        log_action(conn, user, "jobs", booking_id, "update", details)
     return {
         "job_id": booking_id, "status": "in_progress",
         "resumed_at": resumed_at, "stuck_minutes": stuck_minutes,

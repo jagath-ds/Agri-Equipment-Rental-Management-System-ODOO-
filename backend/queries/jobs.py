@@ -46,7 +46,7 @@ LOCK_BOOKING_SQL = """
 
 LOCK_JOB_LOG_SQL = """
     SELECT id, started_at, start_meter, ended_at, paused_at, pause_reason,
-           stuck_seconds, last_event_at, last_meter_reading
+           stuck_seconds, last_event_at, last_meter_reading, paused_meter
     FROM job_logs
     WHERE booking_id = %s
     FOR NO KEY UPDATE
@@ -59,7 +59,8 @@ INSERT_JOB_LOG_SQL = """
 
 PAUSE_JOB_SQL = """
     UPDATE job_logs
-    SET paused_at = %s, last_event_at = %s, pause_reason = %s, last_meter_reading = %s
+    SET paused_at = %s, last_event_at = %s, pause_reason = %s, last_meter_reading = %s,
+        paused_meter = %s
     WHERE id = %s
 """
 
@@ -67,7 +68,8 @@ RESUME_JOB_SQL = """
     UPDATE job_logs
     SET stuck_seconds = stuck_seconds + %s,
         stuck_minutes = floor((stuck_seconds + %s) / 60),
-        paused_at = NULL, pause_reason = NULL, last_event_at = %s
+        paused_at = NULL, pause_reason = NULL, paused_meter = NULL,
+        last_event_at = %s, last_meter_reading = %s
     WHERE id = %s
     RETURNING stuck_minutes
 """
@@ -77,7 +79,7 @@ COMPLETE_JOB_LOG_SQL = """
     SET ended_at = %s, last_event_at = %s, end_meter = %s, last_meter_reading = %s,
         acres_covered = %s, photo_path = %s, billable_hours = %s,
         stuck_seconds = %s, stuck_minutes = floor(%s / 60),
-        paused_at = NULL, pause_reason = NULL
+        paused_at = NULL, pause_reason = NULL, paused_meter = NULL
     WHERE id = %s
 """
 
@@ -112,12 +114,16 @@ def insert_job_log(conn, booking_id, started_at, meter):
     conn.execute(INSERT_JOB_LOG_SQL, (booking_id, started_at, started_at, meter, meter))
 
 
-def pause_job_log(conn, job_log_id, paused_at, reason, meter):
-    conn.execute(PAUSE_JOB_SQL, (paused_at, paused_at, reason, meter, job_log_id))
+def pause_job_log(conn, job_log_id, job):
+    values = (
+        job.paused_at, job.paused_at, job.pause_reason, job.last_meter_reading,
+        job.paused_meter, job_log_id,
+    )
+    conn.execute(PAUSE_JOB_SQL, values)
 
 
-def resume_job_log(conn, job_log_id, paused_seconds, resumed_at):
-    values = (paused_seconds, paused_seconds, resumed_at, job_log_id)
+def resume_job_log(conn, job_log_id, stuck_seconds, resumed_at, meter):
+    values = (stuck_seconds, stuck_seconds, resumed_at, meter, job_log_id)
     return conn.execute(RESUME_JOB_SQL, values).fetchone()["stuck_minutes"]
 
 

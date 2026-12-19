@@ -104,11 +104,17 @@ def test_duplicate_return_is_rejected_and_returned_tool_can_be_checked_out_again
     assert again.active_rental_id == "REN-2"
 
 
-@pytest.mark.parametrize("late_days,return_offset", [("1", timedelta(0)), ("0", timedelta(days=1))])
-def test_late_days_must_match_late_or_on_time_return(late_days, return_offset):
+def test_an_on_time_return_has_no_late_days():
     register = checkout()
     with pytest.raises(ValueError):
-        check_in_tool(register, "REN-1", EXPECTED + return_offset, "Good", late_days=late_days)
+        check_in_tool(register, "REN-1", EXPECTED, "Good", late_days="1")
+
+
+def test_a_late_fee_can_be_waived():
+    returned = check_in_tool(
+        checkout(), "REN-1", EXPECTED + timedelta(days=1), "Good", late_days="0"
+    )
+    assert returned.rentals[0].settlement.refund_due == D("400")
 
 
 def test_tool_checkout_validates_dates_days_and_condition():

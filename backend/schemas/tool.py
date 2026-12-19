@@ -16,4 +16,5 @@ class ToolCheckin(BaseModel):
     condition_in: str = Field(min_length=1, max_length=2000)
     damage_fee: NotNegative = Decimal("0")
     assessed_late_days: NotNegative | None = None
+    late_days_reason: str | None = Field(default=None, max_length=500)
     cleared_for_rental: bool = True
