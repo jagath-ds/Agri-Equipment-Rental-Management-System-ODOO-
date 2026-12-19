@@ -1,5 +1,7 @@
 from decimal import Decimal
+
 import psycopg
+
 
 def list_fields(conn: psycopg.Connection, farmer_id: int | None = None) -> list[dict]:
     if farmer_id is not None:
@@ -21,6 +23,7 @@ def list_fields(conn: psycopg.Connection, farmer_id: int | None = None) -> list[
     with conn.cursor() as cur:
         cur.execute(sql, params)
         return cur.fetchall()
+
 
 def get_village_by_id(conn: psycopg.Connection, village_id: int) -> dict | None:
     sql = "SELECT id, bigha_to_acre FROM villages WHERE id = %s"

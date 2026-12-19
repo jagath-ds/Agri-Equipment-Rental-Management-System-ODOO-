@@ -21,15 +21,15 @@ def insert_notification(
         return cur.fetchone()
 
 
-def list_user_notifications(conn: psycopg.Connection, user_id: int) -> list[dict]:
-    sql = """
+def list_notifications(conn: psycopg.Connection, condition: str, values: list) -> list[dict]:
+    sql = f"""
         SELECT id, user_id, booking_id, type, text_hi, text_en, response, is_read, created_at
         FROM notifications
-        WHERE user_id = %s
+        WHERE {condition}
         ORDER BY created_at DESC
     """
     with conn.cursor() as cur:
-        cur.execute(sql, (user_id,))
+        cur.execute(sql, values)
         return cur.fetchall()
 
 

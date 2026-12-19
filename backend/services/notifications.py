@@ -1,7 +1,7 @@
 import psycopg
 
-from queries import notifications_q
-from services.sms_stub import send_sms
+from queries import notifications as notifications_q
+from services.sms import send_sms
 
 
 def create_notification_and_sms(
@@ -22,7 +22,7 @@ def create_notification_and_sms(
         text_en=text_en,
     )
     if phone:
-        send_sms(phone, text_hi)
+        send_sms(phone, text_hi, user_id)
     return notif
 
 
@@ -32,7 +32,7 @@ def trigger_repair_alerts(conn: psycopg.Connection, machine_id: int) -> int:
     count = 0
     for row in upcoming:
         code = row["machine_code"]
-        text_hi = f"मशीन {code} मरम्मत में है। Keep/Reschedule/Cancel चुनें।"
+        text_hi = f"मशीन {code} मरम्मत में है। जवाब दें KEEP / NEW / CANCEL"
         text_en = (
             f"Machine {code} is in repair. Please choose Keep, Reschedule, or Cancel "
             f"for booking #{row['booking_id']}."

@@ -1,16 +1,22 @@
+from datetime import datetime, timedelta
+
 import pytest
 
-import seed
 import seed_data
+from config import IST
 from core.rbac import OWNER_FILTERS, Access, apply_scope
 from core.security import create_token
-from database import get_db, pool
-from main import app
-from tests.conftest import FakeCommitConnection
 
 EVERYONE = set(seed_data.ROLES)
 VILLAGE = {"name": "Roletestpur", "district": "Indore", "bigha_to_acre": 0.5}
 EMI = {"type": "loan_emi", "title": "EMI", "amount": 100, "due_date": "2026-12-26"}
+
+DAY = (datetime.now(IST) + timedelta(days=3)).date()
+FIELD = {"farmer_id": 15, "village_id": 1, "name": "New field", "size": 4, "unit": "bigha"}
+MORNING = {"start_at": f"{DAY}T08:00:00", "end_at": f"{DAY}T10:00:00"}
+EVENING = {"start_at": f"{DAY}T16:00:00", "end_at": f"{DAY}T18:00:00"}
+BOOKING = {"farmer_id": 15, "field_id": 1, "machine_type_id": 1, **MORNING}
+RAIN = {"village_ids": [1], "date": str(DAY)}
 
 ENDPOINTS = [
     ("GET", "/api/me", None, EVERYONE),
@@ -35,26 +41,22 @@ ENDPOINTS = [
     ("GET", "/api/finances", None, {"admin", "owner"}),
     ("POST", "/api/finances", EMI, {"admin", "owner"}),
     ("PATCH", "/api/finances/4", {"status": "paid"}, {"admin", "owner"}),
+    ("GET", "/api/fields", None, {"admin", "owner", "staff", "farmer"}),
+    ("POST", "/api/fields", FIELD, {"admin", "staff", "farmer"}),
+    ("DELETE", "/api/fields/2", None, {"admin"}),
+    ("GET", "/api/bookings", None, EVERYONE),
+    ("GET", f"/api/bookings/schedule-board?date={DAY}", None, EVERYONE),
+    ("POST", "/api/bookings", BOOKING, {"admin", "staff", "farmer"}),
+    ("PATCH", "/api/bookings/BOOKED/reschedule", EVENING, {"admin", "staff", "farmer"}),
+    ("PATCH", "/api/bookings/BOOKED/cancel", None, {"admin", "staff", "farmer"}),
+    ("GET", "/api/callbacks", None, {"admin", "owner", "staff"}),
+    ("POST", "/api/callbacks", {"phone": "9826011001"}, {"admin", "staff"}),
+    ("GET", "/api/notifications", None, EVERYONE),
+    ("POST", "/api/alerts/rain", RAIN, {"admin", "staff"}),
+    ("GET", f"/api/alerts/rain/status?date={DAY}", None, {"admin", "owner", "staff"}),
 ]
 
 TABLES = {"tools": "tool_rentals", "diesel": "diesel_entries", "jobs": "job_logs"}
-
-
-@pytest.fixture(scope="module")
-def seeded(client):
-    with pool.connection() as conn:
-        seed.fill(conn)
-
-        def get_test_db():
-            with conn.transaction():
-                yield FakeCommitConnection(conn)
-
-        app.dependency_overrides[get_db] = get_test_db
-        try:
-            yield conn
-        finally:
-            app.dependency_overrides.clear()
-            conn.rollback()
 
 
 @pytest.fixture(scope="module")
@@ -69,20 +71,24 @@ def people(seeded):
     return {row["role"]: row["id"] for row in rows}
 
 
-def test_every_role_on_every_endpoint(client, people, capsys):
+def test_every_role_on_every_endpoint(client, seeded, people, capsys):
+    farmer = {"Authorization": f"Bearer {create_token(people['farmer'])}"}
+    booked = client.post("/api/bookings", headers=farmer, json=BOOKING).json()["id"]
     lines, mistakes = [], []
     for method, path, body, allowed in ENDPOINTS:
+        path = path.replace("BOOKED", str(booked))
         cells = []
         for role in seed_data.ROLES:
             headers = {"Authorization": f"Bearer {create_token(people[role])}"}
-            status = client.request(method, path, headers=headers, json=body).status_code
+            with seeded.transaction(force_rollback=True):
+                status = client.request(method, path, headers=headers, json=body).status_code
             correct = status < 300 if role in allowed else status == 403
             cells.append(f"{status}" if correct else f"{status}!")
             if not correct:
                 mistakes.append((role, method, path, status))
-        lines.append(f"{method + ' ' + path:<42}" + "".join(f"{cell:<10}" for cell in cells))
+        lines.append(f"{method + ' ' + path:<52}" + "".join(f"{cell:<10}" for cell in cells))
     with capsys.disabled():
-        print("\n\n" + " " * 42 + "".join(f"{role:<10}" for role in seed_data.ROLES))
+        print("\n\n" + " " * 52 + "".join(f"{role:<10}" for role in seed_data.ROLES))
         print("\n".join(lines))
     assert mistakes == []
 

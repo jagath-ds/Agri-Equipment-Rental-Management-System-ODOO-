@@ -64,16 +64,14 @@ def create_user(conn, current_user, data):
     values = to_columns(conn, data)
     values["password_hash"] = hash_password(values.pop("password"))
     values.setdefault("preferred_lang", "hi" if data.role in HINDI_FIRST_ROLES else "en")
+    details = {"name": data.name, "phone": data.phone, "role": data.role}
     try:
-        user_id = insert_row(conn, "users", values)
+        with conn.transaction():
+            user_id = insert_row(conn, "users", values)
+            log_action(conn, current_user, "users", user_id, "create", details)
     except UniqueViolation:
         raise Conflict("This phone number is already registered.")
-
-    user = users_q.find_user_by_id(conn, user_id)
-    details = {"name": user["name"], "phone": user["phone"], "role": user["role"]}
-    log_action(conn, current_user, "users", user_id, "create", details)
-    conn.commit()
-    return user
+    return users_q.find_user_by_id(conn, user_id)
 
 
 def update_user(conn, current_user, user_id, data):
@@ -88,20 +86,20 @@ def update_user(conn, current_user, user_id, data):
     if not values:
         return before
     try:
-        update_row(conn, "users", user_id, values)
+        with conn.transaction():
+            update_row(conn, "users", user_id, values)
+            after = users_q.find_user_by_id(conn, user_id)
+            changes = find_changes(before, after)
+            if changes:
+                log_action(conn, current_user, "users", user_id, "update", changes)
     except UniqueViolation:
         raise Conflict("This phone number is already registered.")
-
-    after = users_q.find_user_by_id(conn, user_id)
-    changes = find_changes(before, after)
-    if changes:
-        log_action(conn, current_user, "users", user_id, "update", changes)
-    conn.commit()
     return after
 
 
 def reset_password(conn, current_user, user_id, password):
     get_user(conn, user_id)
-    update_row(conn, "users", user_id, {"password_hash": hash_password(password)})
-    log_action(conn, current_user, "users", user_id, "update", {"password": "reset"})
-    conn.commit()
+    password_hash = hash_password(password)
+    with conn.transaction():
+        update_row(conn, "users", user_id, {"password_hash": password_hash})
+        log_action(conn, current_user, "users", user_id, "update", {"password": "reset"})

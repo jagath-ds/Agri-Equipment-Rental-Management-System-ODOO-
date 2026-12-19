@@ -1,11 +1,13 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
+
+from schemas.common import Phone
 
 
 class CallbackCreate(BaseModel):
-    phone: str = Field(min_length=6, max_length=15)
+    phone: Phone
     note: str | None = None
 
 

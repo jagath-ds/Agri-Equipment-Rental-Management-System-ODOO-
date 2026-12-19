@@ -261,17 +261,18 @@ def seed_finances(conn, machine_ids):
 
 
 def fill(conn):
-    wipe_all_tables(conn)
-    role_ids = seed_roles(conn)
-    village_ids = seed_villages(conn)
-    user_ids = seed_users(conn, role_ids, village_ids)
-    main_fields = seed_fields(conn, user_ids, village_ids)
-    types = seed_machine_types(conn)
-    start_meters, engine_hours = read_meters()
-    machine_ids = seed_machines(conn, types, engine_hours)
-    seed_jobs(conn, user_ids, main_fields, types, machine_ids, start_meters)
-    seed_repairs(conn, user_ids, machine_ids)
-    seed_finances(conn, machine_ids)
+    with conn.transaction():
+        wipe_all_tables(conn)
+        role_ids = seed_roles(conn)
+        village_ids = seed_villages(conn)
+        user_ids = seed_users(conn, role_ids, village_ids)
+        main_fields = seed_fields(conn, user_ids, village_ids)
+        types = seed_machine_types(conn)
+        start_meters, engine_hours = read_meters()
+        machine_ids = seed_machines(conn, types, engine_hours)
+        seed_jobs(conn, user_ids, main_fields, types, machine_ids, start_meters)
+        seed_repairs(conn, user_ids, machine_ids)
+        seed_finances(conn, machine_ids)
 
 
 def print_logins():

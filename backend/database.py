@@ -7,7 +7,11 @@ from psycopg_pool import ConnectionPool
 from config import settings
 
 SCHEMA_FILE = Path(__file__).parent / "schema.sql"
-CONNECTION_OPTIONS = {"row_factory": dict_row, "options": "-c timezone=Asia/Kolkata"}
+CONNECTION_OPTIONS = {
+    "autocommit": True,
+    "row_factory": dict_row,
+    "options": "-c timezone=Asia/Kolkata",
+}
 
 pool = ConnectionPool(
     settings.database_url,
@@ -28,7 +32,4 @@ def create_tables(conn):
 
 def get_db():
     with pool.connection() as conn:
-        try:
-            yield conn
-        finally:
-            conn.rollback()
+        yield conn

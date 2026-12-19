@@ -1,9 +1,10 @@
 class AppError(Exception):
     status_code = 400
 
-    def __init__(self, message):
+    def __init__(self, message, **extra):
         super().__init__(message)
         self.message = message
+        self.extra = extra
 
 
 class BadRequest(AppError):

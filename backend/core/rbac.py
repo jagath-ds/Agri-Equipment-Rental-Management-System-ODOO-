@@ -47,15 +47,26 @@ class Access:
     scope: str
 
 
+def find_access(conn, user, module, action):
+    permission = permissions_q.find_permission(conn, user["role_id"], module)
+    if permission is None or not permission[f"can_{action}"]:
+        return None
+    return Access(user=user, scope=permission["scope"])
+
+
+def require_access(conn, user, module, action):
+    access = find_access(conn, user, module, action)
+    if access is None:
+        raise HTTPException(403, "You are not allowed to do this.")
+    return access
+
+
 def allow(module, action):
     if action not in ACTIONS:
         raise ValueError(f"Unknown action: {action}")
 
     def check(user=Depends(get_current_user), conn=Depends(get_db)):
-        permission = permissions_q.find_permission(conn, user["role_id"], module)
-        if permission is None or not permission[f"can_{action}"]:
-            raise HTTPException(403, "You are not allowed to do this.")
-        return Access(user=user, scope=permission["scope"])
+        return require_access(conn, user, module, action)
 
     return check
 
@@ -70,8 +81,8 @@ def allow_all(module, action):
 
 
 def can_all(conn, user, module, action):
-    permission = permissions_q.find_permission(conn, user["role_id"], module)
-    return bool(permission and permission[f"can_{action}"] and permission["scope"] == "all")
+    access = find_access(conn, user, module, action)
+    return access is not None and access.scope == "all"
 
 
 def apply_scope(module, access):

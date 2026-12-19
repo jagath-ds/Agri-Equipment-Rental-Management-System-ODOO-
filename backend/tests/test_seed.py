@@ -2,20 +2,13 @@ from decimal import Decimal
 
 import pytest
 
-import seed
 import seed_data
-from database import pool
 from services import auth as auth_service
 
 
-@pytest.fixture(scope="module")
-def conn(client):
-    with pool.connection() as connection:
-        try:
-            seed.fill(connection)
-            yield connection
-        finally:
-            connection.rollback()
+@pytest.fixture
+def conn(seeded):
+    return seeded
 
 
 def value(conn, query, values=()):

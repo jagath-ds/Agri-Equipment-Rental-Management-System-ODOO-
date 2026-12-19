@@ -24,11 +24,11 @@ def get_row(conn, table, row_id):
 
 def create(conn, user, table, values):
     try:
-        row_id = insert_row(conn, table, values)
+        with conn.transaction():
+            row_id = insert_row(conn, table, values)
+            log_action(conn, user, table, row_id, "create", values)
     except UniqueViolation:
         raise Conflict("This name or code is already used.")
-    log_action(conn, user, table, row_id, "create", values)
-    conn.commit()
     return get_row(conn, table, row_id)
 
 
@@ -37,22 +37,22 @@ def update(conn, user, table, row_id, values):
     if not values:
         return before
     try:
-        update_row(conn, table, row_id, values)
+        with conn.transaction():
+            update_row(conn, table, row_id, values)
+            after = get_row(conn, table, row_id)
+            changes = find_changes(before, after)
+            if changes:
+                log_action(conn, user, table, row_id, "update", changes)
     except UniqueViolation:
         raise Conflict("This name or code is already used.")
-    after = get_row(conn, table, row_id)
-    changes = find_changes(before, after)
-    if changes:
-        log_action(conn, user, table, row_id, "update", changes)
-    conn.commit()
     return after
 
 
 def delete(conn, user, table, row_id):
     before = get_row(conn, table, row_id)
     try:
-        delete_row(conn, table, row_id)
+        with conn.transaction():
+            delete_row(conn, table, row_id)
+            log_action(conn, user, table, row_id, "delete", before)
     except ForeignKeyViolation:
         raise Conflict("This is already used in other records, so it cannot be deleted.")
-    log_action(conn, user, table, row_id, "delete", before)
-    conn.commit()

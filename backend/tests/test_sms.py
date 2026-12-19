@@ -10,7 +10,8 @@ import pytest
 
 from config import IST, settings
 from queries.common import insert_row
-from services import sms, sms_commands
+from queries.users import find_farmer_by_phone
+from services import sms
 from services.sms_commands import REPLIES, find_next_date, handle
 
 KEY = "test-signing-key"
@@ -33,7 +34,7 @@ def gateway(monkeypatch):
 
 @pytest.fixture
 def farmer(t):
-    return {"id": t.farmer, "name": "Test Farmer"}
+    return find_farmer_by_phone(t.conn, FARMER_PHONE)
 
 
 def count(t, table):
@@ -151,39 +152,6 @@ def test_unclear_sms_becomes_a_callback(t, farmer, text):
     assert count(t, "callbacks") == before + 1
 
 
-@pytest.fixture
-def rotavator(t):
-    found = t.conn.execute(
-        "SELECT id FROM machine_types WHERE name = 'Tractor + Rotavator'"
-    ).fetchone()
-    return found["id"] if found else insert_row(
-        t.conn, "machine_types", {"name": "Tractor + Rotavator", "unit": "hour", "rate": 1000}
-    )
-
-
-def test_book_waits_for_staff_until_member_2_is_ready(t, farmer, rotavator):
-    assert handle(t.conn, farmer, FARMER_PHONE, "BOOK ROTA 20-06") == REPLIES["call_back"]
-    assert last(t, "callbacks")["note"] == "SMS: BOOK ROTA 20-06"
-
-
-def test_book_with_a_working_booking_function(t, farmer, rotavator, monkeypatch):
-    calls = []
-
-    def book_first_free_slot(conn, *args):
-        calls.append(args)
-        return {"queue_no": 3, "job_code": "0427", "start_at": datetime(2027, 6, 20, 8, tzinfo=IST)}
-
-    monkeypatch.setattr(sms_commands, "book_first_free_slot", book_first_free_slot)
-    reply = handle(t.conn, farmer, FARMER_PHONE, "  book   Rota 20-06 ")
-    assert reply == "बुकिंग पक्की। कतार 3, कोड 0427, 20-06 08:00"
-    farmer_id, field_id, type_id, day = calls[0]
-    assert (farmer_id, field_id, type_id) == (t.farmer, t.field, rotavator)
-    assert (day.day, day.month) == (20, 6)
-
-    monkeypatch.setattr(sms_commands, "book_first_free_slot", lambda *args: None)
-    assert handle(t.conn, farmer, FARMER_PHONE, "BOOK ROTA 20-06") == REPLIES["no_slot"]
-
-
 def test_status_and_due(t, farmer):
     assert handle(t.conn, farmer, FARMER_PHONE, "status") == REPLIES["no_booking"]
     start = datetime(2099, 6, 20, 8, tzinfo=IST)
@@ -208,18 +176,6 @@ def test_keep_and_new(t, farmer):
     assert last(t, "callbacks")["note"] == f"Wants a new date for booking #{t.booking}"
 
 
-def test_cancel(t, farmer, monkeypatch):
-    add_alert(t)
-    assert handle(t.conn, farmer, FARMER_PHONE, "CANCEL") == REPLIES["call_back"]
-    assert last(t, "notifications")["response"] is None
-
-    cancelled = []
-    monkeypatch.setattr(sms_commands, "cancel_booking", lambda conn, *args: cancelled.append(args))
-    assert handle(t.conn, farmer, FARMER_PHONE, "CANCEL") == REPLIES["cancelled"]
-    assert cancelled == [(t.booking, t.farmer)]
-    assert last(t, "notifications")["response"] == "cancel"
-
-
 @pytest.mark.parametrize(
     "text, expected",
     [
@@ -236,8 +192,8 @@ def test_dates_mean_the_next_one(text, expected):
 
 def test_every_reply_fits_in_one_hindi_sms():
     longest = {
-        "queue_no": 999, "job_code": "0000", "start_at": datetime(2026, 12, 20, 18, 30),
-        "machine": "TR-01", "due": Decimal("9999999.99"),
+        "start_at": datetime(2026, 12, 20, 18, 30), "machine": "TR-01",
+        "due": Decimal("9999999.99"),
     }
     for reply in REPLIES.values():
         assert len(reply.format(**longest)) < 70

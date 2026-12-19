@@ -1,13 +1,13 @@
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta
 
 import psycopg
 
-from queries import bookings_q
+from config import IST
+from queries import bookings as bookings_q
 
 WORK_START_HOUR = 6
 WORK_END_HOUR = 20
 TRAVEL_GAP = timedelta(minutes=30)
-IST = timezone(timedelta(hours=5, minutes=30))
 
 
 def ensure_ist(dt: datetime) -> datetime:
@@ -136,10 +136,13 @@ def find_available_slots(
     day_end = datetime.combine(target_date, time(WORK_END_HOUR, 0), tzinfo=IST)
     duration = timedelta(hours=duration_hours)
     step = timedelta(minutes=step_minutes)
+    now = datetime.now(IST)
 
     while cursor + duration <= day_end:
         slot_end = cursor + duration
-        candidate = find_candidate_resources(conn, machine_type_id, field["village_id"], cursor, slot_end)
+        candidate = None
+        if cursor > now:
+            candidate = find_candidate_resources(conn, machine_type_id, field["village_id"], cursor, slot_end)
         if candidate is not None:
             machine_id, tractor_id, operator_id = candidate
             slots.append(

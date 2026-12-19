@@ -1,15 +1,17 @@
 import psycopg
 
 
-def list_open_callbacks(conn: psycopg.Connection) -> list[dict]:
-    sql = """
+def list_open_callbacks(
+    conn: psycopg.Connection, condition: str, values: list
+) -> list[dict]:
+    sql = f"""
         SELECT id, phone, farmer_id, note, tries, status, booking_id, created_by, created_at
         FROM callbacks
-        WHERE status = 'open'
+        WHERE status = 'open' AND {condition}
         ORDER BY created_at ASC
     """
     with conn.cursor() as cur:
-        cur.execute(sql)
+        cur.execute(sql, values)
         return cur.fetchall()
 
 
@@ -38,14 +40,16 @@ def insert_callback(
         return cur.fetchone()
 
 
-def get_callback_by_id(conn: psycopg.Connection, callback_id: int) -> dict | None:
-    sql = """
+def get_callback_by_id(
+    conn: psycopg.Connection, callback_id: int, condition: str, values: list
+) -> dict | None:
+    sql = f"""
         SELECT id, phone, farmer_id, note, tries, status, booking_id, created_by, created_at
         FROM callbacks
-        WHERE id = %s
+        WHERE id = %s AND {condition}
     """
     with conn.cursor() as cur:
-        cur.execute(sql, (callback_id,))
+        cur.execute(sql, (callback_id, *values))
         return cur.fetchone()
 
 

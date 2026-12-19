@@ -47,12 +47,12 @@ def save_role(conn, current_user, role_name, rows):
     check_rules(role_name, rows)
 
     before = {row["module"]: row for row in role_rows(conn, role["id"])}
-    for row in rows:
-        changes = find_changes(before[row["module"]], row)
-        if not changes:
-            continue
-        permission_id = permissions_q.save_permission(conn, role["id"], row)
-        details = {"role": role_name, "module": row["module"], "changes": changes}
-        log_action(conn, current_user, "permissions", permission_id, "update", details)
-    conn.commit()
+    with conn.transaction():
+        for row in rows:
+            changes = find_changes(before[row["module"]], row)
+            if not changes:
+                continue
+            permission_id = permissions_q.save_permission(conn, role["id"], row)
+            details = {"role": role_name, "module": row["module"], "changes": changes}
+            log_action(conn, current_user, "permissions", permission_id, "update", details)
     return {"role": role_name, "permissions": role_rows(conn, role["id"])}

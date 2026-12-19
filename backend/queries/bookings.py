@@ -1,7 +1,28 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 import psycopg
+
+SELECT_BOOKING = """
+    SELECT
+        bookings.id, bookings.farmer_id, bookings.field_id, bookings.machine_type_id,
+        bookings.machine_id, bookings.tractor_id, bookings.operator_id, bookings.crop,
+        bookings.start_at, bookings.end_at, bookings.rate, bookings.status,
+        bookings.job_code, bookings.queue_no, bookings.created_by, bookings.created_at,
+        u_f.name AS farmer_name,
+        u_f.phone AS farmer_phone,
+        u_op.name AS operator_name,
+        m.code AS machine_code,
+        f.name AS field_name,
+        f.village_id,
+        v.name AS village_name
+    FROM bookings
+    JOIN users u_f ON bookings.farmer_id = u_f.id
+    LEFT JOIN users u_op ON bookings.operator_id = u_op.id
+    JOIN machines m ON bookings.machine_id = m.id
+    JOIN fields f ON bookings.field_id = f.id
+    JOIN villages v ON f.village_id = v.id
+"""
 
 
 def get_field_by_id(conn: psycopg.Connection, field_id: int) -> dict | None:
@@ -96,6 +117,11 @@ def get_active_bookings_in_window(
     with conn.cursor() as cur:
         cur.execute(sql, tuple(params))
         return cur.fetchall()
+
+
+def lock_day(conn: psycopg.Connection, day: date) -> None:
+    with conn.cursor() as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(%s)", (day.toordinal(),))
 
 
 def lock_machines_for_update(conn: psycopg.Connection, machine_ids: list[int]) -> list[dict]:
@@ -225,76 +251,37 @@ def close_callback_with_booking(conn: psycopg.Connection, callback_id: int, book
 
 
 def get_booking_detail(
-    conn: psycopg.Connection, booking_id: int, owner_farmer_id: int | None = None
+    conn: psycopg.Connection, booking_id: int, condition: str = "TRUE", values: list | tuple = ()
 ) -> dict | None:
-    sql = """
-        SELECT
-            b.id, b.farmer_id, b.field_id, b.machine_type_id, b.machine_id,
-            b.tractor_id, b.operator_id, b.crop, b.start_at, b.end_at,
-            b.rate, b.status, b.job_code, b.queue_no, b.created_by, b.created_at,
-            u_f.name AS farmer_name,
-            u_f.phone AS farmer_phone,
-            u_op.name AS operator_name,
-            m.code AS machine_code,
-            f.name AS field_name,
-            f.village_id,
-            v.name AS village_name
-        FROM bookings b
-        JOIN users u_f ON b.farmer_id = u_f.id
-        LEFT JOIN users u_op ON b.operator_id = u_op.id
-        JOIN machines m ON b.machine_id = m.id
-        JOIN fields f ON b.field_id = f.id
-        JOIN villages v ON f.village_id = v.id
-        WHERE b.id = %s
-    """
-    params: list = [booking_id]
-    if owner_farmer_id is not None:
-        sql += " AND b.farmer_id = %s"
-        params.append(owner_farmer_id)
-
+    sql = SELECT_BOOKING + f" WHERE bookings.id = %s AND {condition}"
     with conn.cursor() as cur:
-        cur.execute(sql, tuple(params))
+        cur.execute(sql, (booking_id, *values))
         return cur.fetchone()
 
 
 def list_bookings(
     conn: psycopg.Connection,
+    condition: str,
+    values: list,
     *,
     farmer_id: int | None = None,
     status: str | None = None,
     day_start: datetime | None = None,
     day_end: datetime | None = None,
 ) -> list[dict]:
-    sql = """
-        SELECT
-            b.id, b.farmer_id, b.field_id, b.machine_type_id, b.machine_id,
-            b.tractor_id, b.operator_id, b.crop, b.start_at, b.end_at,
-            b.rate, b.status, b.job_code, b.queue_no, b.created_by, b.created_at,
-            u_f.name AS farmer_name,
-            u_op.name AS operator_name,
-            m.code AS machine_code,
-            f.name AS field_name,
-            v.name AS village_name
-        FROM bookings b
-        JOIN users u_f ON b.farmer_id = u_f.id
-        LEFT JOIN users u_op ON b.operator_id = u_op.id
-        JOIN machines m ON b.machine_id = m.id
-        JOIN fields f ON b.field_id = f.id
-        JOIN villages v ON f.village_id = v.id
-        WHERE 1=1
-    """
-    params: list = []
+    sql = SELECT_BOOKING + f" WHERE {condition}"
+    params: list = [*values]
     if farmer_id is not None:
-        sql += " AND b.farmer_id = %s"
+        sql += " AND bookings.farmer_id = %s"
         params.append(farmer_id)
     if status is not None:
-        sql += " AND b.status = %s"
+        sql += " AND bookings.status = %s"
         params.append(status)
     if day_start is not None and day_end is not None:
-        sql += " AND b.start_at >= %s AND b.start_at < %s"
+        sql += " AND bookings.start_at >= %s AND bookings.start_at < %s"
         params.extend([day_start, day_end])
 
-    sql += " ORDER BY b.start_at DESC"
+    sql += " ORDER BY bookings.start_at DESC"
     with conn.cursor() as cur:
         cur.execute(sql, tuple(params))
         return cur.fetchall()
@@ -343,34 +330,16 @@ def list_schedule_day_bookings(
     conn: psycopg.Connection,
     day_start: datetime,
     day_end: datetime,
-    farmer_id: int | None = None,
+    condition: str,
+    values: list,
 ) -> list[dict]:
-    sql = """
-        SELECT
-            b.id, b.farmer_id, b.field_id, b.machine_type_id, b.machine_id,
-            b.tractor_id, b.operator_id, b.crop, b.start_at, b.end_at,
-            b.rate, b.status, b.job_code, b.queue_no, b.created_by, b.created_at,
-            u_f.name AS farmer_name,
-            u_op.name AS operator_name,
-            m.code AS machine_code,
-            f.name AS field_name,
-            v.name AS village_name
-        FROM bookings b
-        JOIN users u_f ON b.farmer_id = u_f.id
-        LEFT JOIN users u_op ON b.operator_id = u_op.id
-        JOIN machines m ON b.machine_id = m.id
-        JOIN fields f ON b.field_id = f.id
-        JOIN villages v ON f.village_id = v.id
-        WHERE b.start_at >= %s
-          AND b.start_at < %s
-          AND b.status != 'cancelled'
+    sql = SELECT_BOOKING + f"""
+        WHERE bookings.start_at >= %s
+          AND bookings.start_at < %s
+          AND bookings.status != 'cancelled'
+          AND {condition}
+        ORDER BY bookings.queue_no ASC, bookings.created_at ASC
     """
-    params: list = [day_start, day_end]
-    if farmer_id is not None:
-        sql += " AND b.farmer_id = %s"
-        params.append(farmer_id)
-
-    sql += " ORDER BY b.queue_no ASC, b.created_at ASC"
     with conn.cursor() as cur:
-        cur.execute(sql, tuple(params))
+        cur.execute(sql, (day_start, day_end, *values))
         return cur.fetchall()

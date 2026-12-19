@@ -10,18 +10,6 @@ def save_incoming(conn, message_id, phone, text, user_id):
     ).fetchone()
 
 
-def find_farmer_by_phone(conn, phone):
-    return conn.execute(
-        """
-        SELECT users.id, users.name
-        FROM users
-        JOIN roles ON roles.id = users.role_id
-        WHERE users.phone = %s AND users.is_active AND roles.name = 'farmer'
-        """,
-        (phone,),
-    ).fetchone()
-
-
 def find_recent_field(conn, farmer_id):
     return conn.execute(
         """

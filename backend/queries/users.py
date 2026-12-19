@@ -21,6 +21,13 @@ def find_login_by_phone(conn, phone):
     ).fetchone()
 
 
+def find_farmer_by_phone(conn, phone):
+    return conn.execute(
+        SELECT_USER + " WHERE users.phone = %s AND users.is_active AND roles.name = 'farmer'",
+        (phone,),
+    ).fetchone()
+
+
 def list_users(conn, search, role):
     conditions = ["TRUE"]
     values = []

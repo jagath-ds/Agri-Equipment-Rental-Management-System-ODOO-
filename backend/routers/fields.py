@@ -1,25 +1,30 @@
 import psycopg
-from fastapi import APIRouter,Depends,HTTPException,Query
-from queries import fields_q
-from schemas.field import FieldCreate,FieldOut
-from services.auth_stub import AccessContext,allow,get_conn,log_audit
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-router = APIRouter(prefix="/api/fields", tags= ["fields"])
+from core.audit import log_action
+from core.rbac import Access, allow
+from database import get_db
+from queries import fields as fields_q
+from schemas.field import FieldCreate, FieldOut
+
+router = APIRouter(prefix="/api/fields", tags=["fields"])
+
 
 @router.get("", response_model=list[FieldOut])
 def list_fields(
     farmer_id: int | None = Query(default=None),
-    access: AccessContext = Depends(allow("fields", "read")),
-    conn: psycopg.Connection = Depends(get_conn),
+    access: Access = Depends(allow("fields", "read")),
+    conn: psycopg.Connection = Depends(get_db),
 ):
     target_farmer_id = access.user["id"] if access.scope == "own" else farmer_id
     return fields_q.list_fields(conn, farmer_id=target_farmer_id)
 
+
 @router.post("", response_model=FieldOut, status_code=201)
 def create_field(
     payload: FieldCreate,
-    access: AccessContext = Depends(allow("fields", "create")),
-    conn: psycopg.Connection = Depends(get_conn),
+    access: Access = Depends(allow("fields", "create")),
+    conn: psycopg.Connection = Depends(get_db),
 ):
     target_farmer_id = access.user["id"] if access.scope == "own" else payload.farmer_id
 
@@ -41,9 +46,9 @@ def create_field(
             name=payload.name,
             acres=acres,
         )
-        log_audit(
+        log_action(
             conn,
-            user_id=access.user["id"],
+            user=access.user,
             module="fields",
             record_id=field["id"],
             action="create",
@@ -55,8 +60,8 @@ def create_field(
 @router.delete("/{field_id}", status_code=204)
 def delete_field(
     field_id: int,
-    access: AccessContext = Depends(allow("fields", "delete")),
-    conn: psycopg.Connection = Depends(get_conn),
+    access: Access = Depends(allow("fields", "delete")),
+    conn: psycopg.Connection = Depends(get_db),
 ):
     owner_only = access.user["id"] if access.scope == "own" else None
 
@@ -65,9 +70,9 @@ def delete_field(
         if not deleted:
             raise HTTPException(status_code=404, detail="Field not found")
 
-        log_audit(
+        log_action(
             conn,
-            user_id=access.user["id"],
+            user=access.user,
             module="fields",
             record_id=deleted["id"],
             action="delete",

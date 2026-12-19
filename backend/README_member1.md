@@ -53,12 +53,15 @@ A request passes through them in this order: `routers` → `services` → `queri
 
 | Folder | What is inside |
 |---|---|
-| `routers/` | The web addresses. They read the request and send the answer. No rules, no SQL. |
-| `services/` | The rules and the maths. They decide when to save (`commit`). No SQL. |
+| `routers/` | The web addresses. They read the request and send the answer. No SQL. |
+| `services/` | The rules and the maths. No SQL. |
 | `queries/` | All the SQL. Values always go through `%s`, so input can never become a command. |
 | `schemas/` | The allowed shape of each request and response. |
 | `core/` | Shared by everyone: login, permissions (`allow`), own rows (`apply_scope`), history (`log_action`). |
 | `tests/` | Automatic checks. |
+
+Everything inside one `with conn.transaction():` block is saved together, or not at all.
+SMS are sent only after that block, so nobody gets a message about something that was not saved.
 
 `schema.sql` holds the tables, `seed.py` the demo data script and `seed_data.py` its names and numbers.
 

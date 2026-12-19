@@ -1,7 +1,9 @@
 from datetime import datetime
-from decimal import Decimal
 
-from pydantic import BaseModel,Field
+from pydantic import BaseModel, Field
+
+from schemas.common import Number
+
 
 class AvailabilitySlot(BaseModel):
     start_at: datetime
@@ -10,8 +12,10 @@ class AvailabilitySlot(BaseModel):
     tractor_id: int | None = None
     operator_id: int
 
+
 class AvailabilityResponse(BaseModel):
     slots: list[AvailabilitySlot]
+
 
 class BookingCreate(BaseModel):
     farmer_id: int
@@ -34,9 +38,9 @@ class BookingOut(BaseModel):
     crop: str | None = None
     start_at: datetime
     end_at: datetime
-    rate: Decimal
+    rate: Number
     status: str
-    job_code: str
+    job_code: str | None = None
     queue_no: int
     created_by: int
     created_at: datetime | None = None

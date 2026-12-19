@@ -5,6 +5,7 @@ import httpx2
 from config import settings
 from database import open_connection, pool
 from queries import sms as sms_q
+from queries import users as users_q
 from queries.common import insert_row
 from schemas.common import clean_phone
 from services.sms_commands import handle
@@ -56,8 +57,8 @@ def send_sms(phone: str, text: str, user_id: int | None = None) -> dict:
 
 def receive_sms(message_id, sender, text):
     phone = clean_phone(sender)
-    with pool.connection() as conn:
-        farmer = sms_q.find_farmer_by_phone(conn, phone)
+    with pool.connection() as conn, conn.transaction():
+        farmer = users_q.find_farmer_by_phone(conn, phone)
         user_id = farmer["id"] if farmer else None
         is_new = sms_q.save_incoming(conn, message_id, phone or sender[:15], text, user_id)
         is_a_person = len(phone) == 10
