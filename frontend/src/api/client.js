@@ -86,7 +86,7 @@ export async function apiRequest(path, options = {}) {
   let data;
 
   if (USE_MOCK) {
-    const result = await mockDispatch(path, { method, body, token });
+    const result = await mockDispatch(path, { method, body, params, token });
     if (result && result.__mockError) {
       status = result.status;
       data = result.body;

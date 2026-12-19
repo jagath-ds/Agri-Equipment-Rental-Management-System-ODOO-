@@ -8,6 +8,12 @@ import { PageSkeleton } from '@/components/feedback/LoadingSkeleton';
 import { LoginPage } from '@/pages/login/LoginPage';
 import { PhasePlaceholderPage } from '@/pages/PhasePlaceholderPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
+import { FieldsPage } from '@/pages/farmer/FieldsPage';
+import { BookMachinePage } from '@/pages/farmer/BookMachinePage';
+import { BookingsPage } from '@/pages/farmer/BookingsPage';
+import { BookingDetailPage } from '@/pages/farmer/BookingDetailPage';
+import { NotificationsPage } from '@/pages/farmer/NotificationsPage';
+import { BillsPage } from '@/pages/farmer/BillsPage';
 
 // Redirects root path "/" to the user's permission-based landing screen or /login.
 function HomeRedirect() {
@@ -36,7 +42,23 @@ export function App() {
           path="/bookings"
           element={
             <RouteGuard module="bookings">
-              <PhasePlaceholderPage titleKey="nav.modules.bookings" module="bookings" phase={2} />
+              <BookingsPage />
+            </RouteGuard>
+          }
+        />
+        <Route
+          path="/bookings/new"
+          element={
+            <RouteGuard module="bookings" requireAction="create">
+              <BookMachinePage />
+            </RouteGuard>
+          }
+        />
+        <Route
+          path="/bookings/:id"
+          element={
+            <RouteGuard module="bookings">
+              <BookingDetailPage />
             </RouteGuard>
           }
         />
@@ -44,7 +66,7 @@ export function App() {
           path="/fields"
           element={
             <RouteGuard module="fields">
-              <PhasePlaceholderPage titleKey="nav.modules.fields" module="fields" phase={2} />
+              <FieldsPage />
             </RouteGuard>
           }
         />
@@ -52,7 +74,7 @@ export function App() {
           path="/notifications"
           element={
             <RouteGuard module="notifications">
-              <PhasePlaceholderPage titleKey="nav.modules.notifications" module="notifications" phase={2} />
+              <NotificationsPage />
             </RouteGuard>
           }
         />
@@ -60,7 +82,7 @@ export function App() {
           path="/bills"
           element={
             <RouteGuard module="bills">
-              <PhasePlaceholderPage titleKey="nav.modules.bills" module="bills" phase={2} />
+              <BillsPage />
             </RouteGuard>
           }
         />
