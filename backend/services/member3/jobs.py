@@ -14,7 +14,8 @@ from member3.business_logic.job_execution import (
     start_job as validate_start,
 )
 
-from backend.repositories.member3 import audit, billing, jobs
+from backend.repositories.member3 import billing, jobs
+from backend.services.member3.audit_adapter import log_member3_action
 from backend.services.member3.errors import Conflict, Forbidden, InvalidInput, NotFound
 from backend.services.member3 import maintenance as maintenance_service
 
@@ -61,8 +62,8 @@ def get_operator_day_plan(conn, operator_id: int, work_day: date):
     return [by_id[booking_id] for booking_id in ordered_ids]
 
 
-def get_operator_job(conn, booking_id: int, operator_id: int):
-    row = jobs.fetch_operator_job(conn, booking_id, operator_id)
+def get_operator_job(conn, booking_id: int, operator_id: int, scope: str = "own"):
+    row = jobs.fetch_job(conn, booking_id) if scope == "all" else jobs.fetch_operator_job(conn, booking_id, operator_id)
     if row is None:
         raise NotFound("Job was not found for this operator")
     return row
@@ -101,7 +102,7 @@ def _load_owned_execution(conn, booking_id: int, operator_id: int):
     return booking, row, execution
 
 
-def start_operator_job(conn, booking_id: int, operator_id: int, meter_reading, started_at: datetime):
+def start_operator_job(conn, booking_id: int, operator_id: int, meter_reading, started_at: datetime, *, audit_logger=None):
     with conn.transaction():
         booking = jobs.lock_booking(conn, booking_id)
         if booking is None:
@@ -135,7 +136,7 @@ def start_operator_job(conn, booking_id: int, operator_id: int, meter_reading, s
             raise Conflict("The booking changed while the job was being started")
         if jobs.mark_machine_busy(conn, booking["machine_id"]) is None:
             raise Conflict("The assigned machine became unavailable while the job was starting")
-        audit.write_audit(conn, operator_id, "jobs", booking_id, "update", {"state": "in_progress"})
+        log_member3_action(conn, operator_id, "jobs", booking_id, "update", {"state": "in_progress"}, shared_log_action=audit_logger)
         return {
             "job_id": booking_id,
             "status": "in_progress",
@@ -144,7 +145,7 @@ def start_operator_job(conn, booking_id: int, operator_id: int, meter_reading, s
         }
 
 
-def pause_operator_job(conn, booking_id: int, operator_id: int, meter_reading, reason: str, paused_at: datetime):
+def pause_operator_job(conn, booking_id: int, operator_id: int, meter_reading, reason: str, paused_at: datetime, *, audit_logger=None):
     with conn.transaction():
         _, row, execution = _load_owned_execution(conn, booking_id, operator_id)
         try:
@@ -154,11 +155,11 @@ def pause_operator_job(conn, booking_id: int, operator_id: int, meter_reading, r
         changed = jobs.pause_job_log(conn, row["id"], paused_at, reason, paused.last_meter_reading)
         if changed is None:
             raise Conflict("The job is no longer running")
-        audit.write_audit(conn, operator_id, "jobs", booking_id, "update", {"state": "paused", "reason": reason})
+        log_member3_action(conn, operator_id, "jobs", booking_id, "update", {"state": "paused", "reason": reason}, shared_log_action=audit_logger)
         return {"job_id": booking_id, "status": "paused", "paused_at": paused_at, "meter_reading": paused.last_meter_reading}
 
 
-def resume_operator_job(conn, booking_id: int, operator_id: int, meter_reading=None, resumed_at: datetime | None = None):
+def resume_operator_job(conn, booking_id: int, operator_id: int, meter_reading=None, resumed_at: datetime | None = None, *, audit_logger=None):
     resumed_at = resumed_at or datetime.now(UTC)
     with conn.transaction():
         _, row, execution = _load_owned_execution(conn, booking_id, operator_id)
@@ -171,7 +172,7 @@ def resume_operator_job(conn, booking_id: int, operator_id: int, meter_reading=N
         changed = jobs.resume_job_log(conn, row["id"], _decimal_seconds(interval), resumed_at, resumed.last_meter_reading)
         if changed is None:
             raise Conflict("The job is no longer paused")
-        audit.write_audit(conn, operator_id, "jobs", booking_id, "update", {"state": "in_progress"})
+        log_member3_action(conn, operator_id, "jobs", booking_id, "update", {"state": "in_progress"}, shared_log_action=audit_logger)
         return {
             "job_id": booking_id,
             "status": "in_progress",
@@ -187,9 +188,11 @@ def complete_operator_job(
     operator_id: int,
     ending_meter,
     actual_acres,
-    photo_reference: str,
+    photo_reference: str | None,
     confirmation_code: str,
     ended_at: datetime,
+    *,
+    audit_logger=None,
 ):
     """Atomically complete a job, update servicing hours, and create its bill."""
     with conn.transaction():
@@ -243,13 +246,14 @@ def complete_operator_job(
         if machine is None:
             raise NotFound("Machine was not found")
         availability = maintenance_service.refresh_machine_availability(conn, booking["machine_id"])
-        audit.write_audit(
+        log_member3_action(
             conn,
             operator_id,
             "jobs",
             booking_id,
             "update",
             {"state": "done", "bill_id": bill["id"], "engine_hours": str(completed.engine_hours), "billable_hours": str(completed.billable_hours), "machine_availability": availability},
+            shared_log_action=audit_logger,
         )
         return {
             "job_id": booking_id,

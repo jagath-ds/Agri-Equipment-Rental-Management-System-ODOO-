@@ -14,7 +14,8 @@ from member3.business_logic.tool_rentals import (
     create_tool_register,
 )
 
-from backend.repositories.member3 import audit, billing, maintenance, tools
+from backend.repositories.member3 import billing, maintenance, tools
+from backend.services.member3.audit_adapter import log_member3_action
 from backend.services.member3.errors import Conflict, Forbidden, InvalidInput, NotFound
 from backend.services.member3.maintenance import refresh_machine_availability
 
@@ -23,7 +24,7 @@ def list_tools_counter(conn):
     return {"tools": tools.list_tools(conn), "rentals": tools.list_open_tool_rentals(conn)}
 
 
-def checkout_small_tool(conn, *, machine_id: int, farmer_id: int, booked_days: int, condition_out: str, actor_id: int, checked_out_at=None):
+def checkout_small_tool(conn, *, machine_id: int, farmer_id: int, booked_days: int, condition_out: str, actor_id: int, checked_out_at=None, audit_logger=None):
     checked_out_at = checked_out_at or datetime.now(timezone.utc)
     if isinstance(booked_days, bool) or not isinstance(booked_days, int) or booked_days <= 0:
         raise InvalidInput("days_booked must be a positive whole number")
@@ -75,12 +76,12 @@ def checkout_small_tool(conn, *, machine_id: int, farmer_id: int, booked_days: i
         if row is None:
             raise Conflict("Tool checkout could not be recorded")
         maintenance.set_machine_status(conn, machine_id, "busy")
-        audit.write_audit(conn, actor_id, "tools", row["id"], "create", {
+        log_member3_action(conn, actor_id, "tools", row["id"], "create", {
             "machine_id": machine_id,
             "farmer_id": farmer_id,
             "booked_days": str(rental.booked_days),
             "deposit": str(rental.deposit),
-        })
+        }, shared_log_action=audit_logger)
         return row
 
 
@@ -94,6 +95,8 @@ def check_in_small_tool(
     assessed_late_days=None,
     checked_in_at=None,
     cleared_for_rental: bool = True,
+    allowed_farmer_id=None,
+    audit_logger=None,
 ):
     checked_in_at = checked_in_at or datetime.now(timezone.utc)
     with conn.transaction():
@@ -102,6 +105,8 @@ def check_in_small_tool(
             raise NotFound("Tool rental was not found")
         if rental_row["returned_at"] is not None:
             raise Conflict("Tool rental has already been returned")
+        if allowed_farmer_id is not None and rental_row["farmer_id"] != allowed_farmer_id:
+            raise Forbidden("Tool rental is outside the signed-in farmer's scope")
         if assessed_late_days is None:
             if checked_in_at > rental_row["due_at"]:
                 raise Conflict("Late-day rounding is pending team confirmation; provide an approved assessed_late_days value")
@@ -180,7 +185,7 @@ def check_in_small_tool(
             availability = "in_repair"
         else:
             availability = refresh_machine_availability(conn, final.tool_id)
-        audit.write_audit(conn, actor_id, "tools", rental_id, "update", {
+        log_member3_action(conn, actor_id, "tools", rental_id, "update", {
             "state": "returned",
             "bill_id": bill_row["id"],
             "rental_charge": str(final.booked_days * final.rental_per_day),
@@ -189,7 +194,7 @@ def check_in_small_tool(
             "deposit_applied": str(settlement.deposit_applied),
             "refund": str(settlement.refund_due),
             "balance_due": str(settlement.balance_due),
-        })
+        }, shared_log_action=audit_logger)
         return {
             "rental": row,
             "bill": bill_row,

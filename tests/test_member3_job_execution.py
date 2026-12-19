@@ -163,13 +163,15 @@ def test_end_rejects_area_larger_than_assigned_field():
         finish(job, acres="3.01")
 
 
-def test_end_requires_photo_and_timezone_aware_events():
+def test_end_allows_optional_photo_and_requires_timezone_aware_events():
     job = new_job()
     with pytest.raises(ValueError, match="timezone-aware"):
         start_job(job, 7, datetime(2026, 12, 19, 8), "0")
     job = start_job(job, 7, T0, "0")
     with pytest.raises(ValueError, match="photo_reference"):
         end_job(job, 7, T0 + timedelta(hours=1), "1", "1", " ", "0427")
+    completed = end_job(job, 7, T0 + timedelta(hours=1), "1", "1", None, "0427")
+    assert completed.photo_reference is None
 
 
 def test_event_times_cannot_move_backwards_after_resume():

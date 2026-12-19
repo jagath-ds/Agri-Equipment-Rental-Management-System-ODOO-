@@ -20,6 +20,14 @@ FROM payments AS p JOIN bills AS b ON b.id = p.bill_id
 ORDER BY p.created_at DESC, p.id DESC
 """
 
+LIST_FARMER_PAYMENTS_SQL = """
+SELECT p.id, p.bill_id, p.amount, p.mode, p.received_by, p.created_at,
+       b.farmer_id
+FROM payments AS p JOIN bills AS b ON b.id = p.bill_id
+WHERE b.farmer_id = %s
+ORDER BY p.created_at DESC, p.id DESC
+"""
+
 
 def insert_payment(conn, bill_id: int, amount, mode: str, received_by: int):
     return conn.execute(INSERT_PAYMENT_SQL, (bill_id, amount, mode, received_by)).fetchone()
@@ -31,3 +39,7 @@ def update_bill_payment(conn, bill_id: int, paid_amount, status: str):
 
 def list_payments(conn):
     return conn.execute(LIST_PAYMENTS_SQL).fetchall()
+
+
+def list_farmer_payments(conn, farmer_id: int):
+    return conn.execute(LIST_FARMER_PAYMENTS_SQL, (farmer_id,)).fetchall()

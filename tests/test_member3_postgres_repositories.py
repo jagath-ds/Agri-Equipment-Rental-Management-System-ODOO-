@@ -93,7 +93,7 @@ def test_duplicate_billing_and_checkout_have_database_constraint_proposal():
 
 
 def test_payment_failure_after_insert_rolls_back_entire_transaction(monkeypatch):
-    from backend.repositories.member3 import audit
+    from backend.services.member3 import audit_adapter
     from backend.services.member3 import payments as payment_service
 
     class TransactionConnection:
@@ -116,7 +116,7 @@ def test_payment_failure_after_insert_rolls_back_entire_transaction(monkeypatch)
     def fail_audit(*_args, **_kwargs):
         raise RuntimeError("simulated audit write failure")
 
-    monkeypatch.setattr(audit, "write_audit", fail_audit)
+    monkeypatch.setattr(audit_adapter, "write_member3_audit", fail_audit)
     with pytest.raises(RuntimeError, match="simulated"):
         payment_service.record_payment(conn, 1, 25, "cash", 7)
     assert conn.rolled_back is True
@@ -133,7 +133,7 @@ def test_breakdown_rejects_booking_for_a_different_machine(monkeypatch):
         def transaction(self):
             yield
 
-    monkeypatch.setattr(maintenance_repo, "booking_machine", lambda *_: {"id": 8, "machine_id": 99})
+    monkeypatch.setattr(maintenance_repo, "booking_machine", lambda *_: {"id": 8, "machine_id": 99, "tractor_id": None, "operator_id": 2})
     monkeypatch.setattr(maintenance_repo, "lock_machine", lambda *_: pytest.fail("must validate booking first"))
     with pytest.raises(Conflict, match="do not match"):
         maintenance_service.report_machine_breakdown(
@@ -141,3 +141,12 @@ def test_breakdown_rejects_booking_for_a_different_machine(monkeypatch):
             datetime.now(timezone.utc),
             related_booking_id=8,
         )
+
+
+def test_booking_machine_link_accepts_primary_machine_and_tractor():
+    from backend.services.member3.maintenance import booking_involves_machine
+
+    booking = {"machine_id": 12, "tractor_id": 34}
+    assert booking_involves_machine(booking, 12)
+    assert booking_involves_machine(booking, 34)
+    assert not booking_involves_machine(booking, 56)

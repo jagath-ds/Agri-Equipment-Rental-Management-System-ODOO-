@@ -52,6 +52,19 @@ FROM bills
 WHERE id = %s
 """
 
+LOCK_BILL_FOR_REMINDER_SQL = """
+SELECT id, farmer_id, booking_id, amount, paid_amount, status
+FROM bills
+WHERE id = %s
+FOR UPDATE
+"""
+
+INSERT_BILL_REMINDER_SQL = """
+INSERT INTO notifications (user_id, booking_id, type, text_hi, text_en)
+VALUES (%s, %s, 'bill_reminder', %s, %s)
+RETURNING id, user_id, booking_id, type, text_hi, text_en, is_read, created_at
+"""
+
 
 def insert_booking_bill(conn, *, farmer_id, booking_id, description, qty, unit, rate, discount, amount):
     return conn.execute(
@@ -85,3 +98,11 @@ def get_farmer_bill(conn, bill_id: int, farmer_id: int):
 
 def get_authorized_bill(conn, bill_id: int):
     return conn.execute(GET_AUTHORIZED_BILL_SQL, (bill_id,)).fetchone()
+
+
+def lock_bill_for_reminder(conn, bill_id: int):
+    return conn.execute(LOCK_BILL_FOR_REMINDER_SQL, (bill_id,)).fetchone()
+
+
+def insert_bill_reminder(conn, farmer_id: int, booking_id: int | None, text_hi: str, text_en: str):
+    return conn.execute(INSERT_BILL_REMINDER_SQL, (farmer_id, booking_id, text_hi, text_en)).fetchone()

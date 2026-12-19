@@ -25,7 +25,7 @@ class JobPause(BaseModel):
 class JobEnd(BaseModel):
     meter_reading: Decimal = Field(ge=0)
     actual_acres: Decimal = Field(ge=0)
-    photo_reference: str = Field(min_length=1, max_length=255)
+    photo_reference: str | None = Field(default=None, min_length=1, max_length=255)
     confirmation_code: FourDigitCode
     ended_at: datetime | None = None
 
@@ -35,7 +35,7 @@ class DieselCreate(BaseModel):
     booking_id: int | None = Field(default=None, gt=0)
     litres: Decimal = Field(gt=0)
     cost: Decimal = Field(ge=0)
-    recorded_at: datetime
+    recorded_at: datetime | None = None
 
 
 class PaymentCreate(BaseModel):
@@ -44,27 +44,51 @@ class PaymentCreate(BaseModel):
     mode: Literal["cash", "upi"]
 
 
+class BillReminder(BaseModel):
+    bill_id: int = Field(gt=0)
+
+
 class BreakdownCreate(BaseModel):
     machine_id: int = Field(gt=0)
     booking_id: int | None = Field(default=None, gt=0)
     issue: str = Field(min_length=1, max_length=2000)
-    reported_at: datetime
+    reported_at: datetime | None = None
+
+
+class RepairCreate(BaseModel):
+    machine_id: int = Field(gt=0)
+    type: Literal["breakdown", "service"]
+    issue: str = Field(min_length=1, max_length=2000)
+    cost: Decimal = Field(default=Decimal("0"), ge=0)
+    booking_id: int | None = Field(default=None, gt=0)
+    reported_at: datetime | None = None
 
 
 class RepairComplete(BaseModel):
-    machine_id: int = Field(gt=0)
+    machine_id: int | None = Field(default=None, gt=0)
     completion_details: str = Field(default="Completed via repair desk", min_length=1, max_length=2000)
-    cost: Decimal = Field(default=Decimal("0"), ge=0)
+    cost: Decimal | None = Field(default=None, ge=0)
     completed_at: datetime | None = None
 
 
 class ServiceStart(BaseModel):
     started_at: datetime | None = None
+    issue: str = Field(default="Scheduled machine servicing", min_length=1, max_length=2000)
+    cost: Decimal = Field(default=Decimal("0"), ge=0)
 
 
 class ServiceComplete(BaseModel):
     details: str = Field(min_length=1, max_length=2000)
-    cost: Decimal = Field(default=Decimal("0"), ge=0)
+    cost: Decimal | None = Field(default=None, ge=0)
+    completed_at: datetime | None = None
+
+
+class MarkServiced(BaseModel):
+    """Compatibility payload that completes a specific open service record."""
+    mark_serviced: Literal[True]
+    service_id: int = Field(gt=0)
+    completion_details: str = Field(default="Scheduled service completed", min_length=1, max_length=2000)
+    cost: Decimal | None = Field(default=None, ge=0)
     completed_at: datetime | None = None
 
 

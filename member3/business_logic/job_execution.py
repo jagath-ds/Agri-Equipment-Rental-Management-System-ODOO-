@@ -254,7 +254,7 @@ def end_job(
     ended_at: datetime,
     meter_reading: Decimal | int | str,
     actual_acres: Decimal | int | str,
-    photo_reference: str,
+    photo_reference: str | None,
     confirmation_code: str,
 ) -> JobExecution:
     """Complete a started job once and calculate its bill using tested rules."""
@@ -268,8 +268,8 @@ def end_job(
     acres = _nonnegative(actual_acres, "actual_acres")
     if job.max_actual_acres is not None and acres > job.max_actual_acres:
         raise ValueError("actual_acres cannot exceed the assigned field area")
-    if not isinstance(photo_reference, str) or not photo_reference.strip():
-        raise ValueError("photo_reference is required")
+    if photo_reference is not None and (not isinstance(photo_reference, str) or not photo_reference.strip()):
+        raise ValueError("photo_reference must be a non-empty string when provided")
     supplied_code = _four_digit_code(confirmation_code, "confirmation_code")
     if supplied_code != job.confirmation_code:
         raise ValueError("job confirmation code is incorrect")
@@ -300,7 +300,7 @@ def end_job(
         ending_meter=meter,
         last_meter_reading=meter,
         actual_acres=acres,
-        photo_reference=photo_reference.strip(),
+        photo_reference=photo_reference.strip() if photo_reference is not None else None,
         accumulated_stuck=stuck_duration,
         paused_at=None,
         pause_reason=None,

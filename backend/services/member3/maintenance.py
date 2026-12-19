@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from datetime import datetime
+from decimal import Decimal
 
 from member3.business_logic.machine_maintenance import (
     RepairRecord,
@@ -14,8 +15,14 @@ from member3.business_logic.machine_maintenance import (
     start_service as validate_service_start,
 )
 
-from backend.repositories.member3 import audit, maintenance as maintenance_repo
-from backend.services.member3.errors import Conflict, InvalidInput, NotFound
+from backend.repositories.member3 import maintenance as maintenance_repo
+from backend.services.member3.audit_adapter import log_member3_action
+from backend.services.member3.errors import Conflict, Forbidden, InvalidInput, NotFound
+from backend.services.member3.notifications import notify_breakdown
+
+
+def booking_involves_machine(booking, machine_id: int) -> bool:
+    return machine_id in {booking["machine_id"], booking["tractor_id"]}
 
 
 def _maintenance_state(row, active_job_count=0):
@@ -60,6 +67,14 @@ def list_repairs(conn):
     return maintenance_repo.list_repairs(conn)
 
 
+def list_own_repairs(conn, reporter_id: int):
+    return maintenance_repo.list_own_repairs(conn, reporter_id)
+
+
+def list_repairs_for_scope(conn, *, reporter_id: int | None = None):
+    return maintenance_repo.list_own_repairs(conn, reporter_id) if reporter_id is not None else maintenance_repo.list_repairs(conn)
+
+
 def report_machine_breakdown(
     conn,
     machine_id: int,
@@ -67,21 +82,31 @@ def report_machine_breakdown(
     actor_id: int,
     reported_at: datetime,
     related_booking_id: int | None = None,
+    *,
+    audit_logger=None,
+    notification_hook=None,
+    allowed_operator_id=None,
+    estimated_cost=0,
 ):
     with conn.transaction():
         if related_booking_id is not None:
             booking = maintenance_repo.booking_machine(conn, related_booking_id)
             if booking is None:
                 raise NotFound("Related booking was not found")
-            if booking["machine_id"] != machine_id:
-                raise Conflict("Related booking and machine do not match")
+            if not booking_involves_machine(booking, machine_id):
+                raise Conflict("Related booking and machine/tractor do not match")
+            if allowed_operator_id is not None and booking["operator_id"] != allowed_operator_id:
+                raise Forbidden("Related booking is outside the signed-in operator's scope")
         machine = maintenance_repo.lock_machine(conn, machine_id)
         if machine is None:
             raise NotFound("Machine was not found")
         state = _maintenance_state(machine, maintenance_repo.count_active_jobs(conn, machine_id))
         try:
             validate_breakdown(state, "pending", description, reported_at, related_booking_id)
-        except (ValueError, TypeError) as exc:
+            breakdown_cost = Decimal(str(estimated_cost))
+            if not breakdown_cost.is_finite() or breakdown_cost < 0:
+                raise ValueError("cost must be finite and non-negative")
+        except (ValueError, TypeError, ArithmeticError) as exc:
             raise InvalidInput(str(exc)) from exc
         row = maintenance_repo.insert_breakdown_for_booking(
             conn,
@@ -90,21 +115,28 @@ def report_machine_breakdown(
             description.strip(),
             actor_id,
             reported_at,
+            breakdown_cost,
         )
         if row is None:
             raise Conflict("Breakdown could not be recorded")
         maintenance_repo.set_machine_status(conn, machine_id, "in_repair")
         affected = maintenance_repo.affected_bookings(conn, machine_id)
-        audit.write_audit(conn, actor_id, "repairs", row["id"], "create", {
+        notified_count = notify_breakdown(conn, machine_id, notification_hook) if notification_hook else 0
+        log_member3_action(conn, actor_id, "repairs", row["id"], "create", {
             "machine_id": machine_id,
             "booking_id": related_booking_id,
             "state": "open",
-        })
-        return {"repair": row, "availability_status": "in_repair", "affected_bookings": affected}
+        }, shared_log_action=audit_logger)
+        return {"repair": row, "availability_status": "in_repair", "affected_bookings": affected, "notified_count": notified_count}
 
 
-def complete_machine_repair(conn, machine_id: int, repair_id: int, completed_at: datetime, details: str, cost, actor_id: int):
+def complete_machine_repair(conn, machine_id: int | None, repair_id: int, completed_at: datetime, details: str, cost, actor_id: int, *, allowed_reporter_id=None, audit_logger=None):
     with conn.transaction():
+        if machine_id is None:
+            found = maintenance_repo.repair_machine(conn, repair_id)
+            if found is None:
+                raise NotFound("Repair was not found")
+            machine_id = found["machine_id"]
         machine = maintenance_repo.lock_machine(conn, machine_id)
         if machine is None:
             raise NotFound("Machine was not found")
@@ -113,6 +145,9 @@ def complete_machine_repair(conn, machine_id: int, repair_id: int, completed_at:
             raise NotFound("Repair was not found")
         if repair["type"] != "breakdown":
             raise Conflict("This record is not a breakdown repair")
+        if allowed_reporter_id is not None and repair["reported_by"] != allowed_reporter_id:
+            raise Forbidden("Repair is outside the signed-in operator's scope")
+        cost = repair["cost"] if cost is None else cost
         state = _maintenance_state(machine, maintenance_repo.count_active_jobs(conn, machine_id))
         record = RepairRecord(
             repair_id=repair["id"],
@@ -133,15 +168,15 @@ def complete_machine_repair(conn, machine_id: int, repair_id: int, completed_at:
         if updated is None:
             raise Conflict("Repair was already completed")
         availability = _sync_availability(conn, machine)
-        audit.write_audit(conn, actor_id, "repairs", repair_id, "update", {
+        log_member3_action(conn, actor_id, "repairs", repair_id, "update", {
             "state": "done",
             "cost": str(completed_state.repairs[0].cost),
             "availability_status": availability,
-        })
+        }, shared_log_action=audit_logger)
         return {"repair": updated, "availability_status": availability}
 
 
-def start_machine_service(conn, machine_id: int, started_at: datetime, actor_id: int):
+def start_machine_service(conn, machine_id: int, started_at: datetime, actor_id: int, details: str = "Scheduled machine servicing", cost=0, *, audit_logger=None):
     with conn.transaction():
         machine = maintenance_repo.lock_machine(conn, machine_id)
         if machine is None:
@@ -153,16 +188,27 @@ def start_machine_service(conn, machine_id: int, started_at: datetime, actor_id:
             validate_service_start(state, "pending-service", started_at)
         except (ValueError, TypeError) as exc:
             raise Conflict(str(exc)) from exc
-        row = maintenance_repo.start_service_row(conn, machine_id, "Scheduled machine servicing", actor_id)
+        try:
+            service_cost = Decimal(str(cost))
+            if not service_cost.is_finite() or service_cost < 0:
+                raise ValueError("cost must be finite and non-negative")
+        except (ValueError, TypeError, ArithmeticError) as exc:
+            raise InvalidInput(str(exc)) from exc
+        row = maintenance_repo.start_service_row(conn, machine_id, details, actor_id, service_cost)
         if row is None:
             raise Conflict("Service could not be started")
         maintenance_repo.set_machine_status(conn, machine_id, "in_repair")
-        audit.write_audit(conn, actor_id, "repairs", row["id"], "create", {"type": "service", "state": "open"})
+        log_member3_action(conn, actor_id, "repairs", row["id"], "create", {"type": "service", "state": "open"}, shared_log_action=audit_logger)
         return {"service": row, "availability_status": "in_service"}
 
 
-def complete_machine_service(conn, machine_id: int, service_id: int, completed_at: datetime, details: str, cost, actor_id: int):
+def complete_machine_service(conn, machine_id: int | None, service_id: int, completed_at: datetime, details: str, cost, actor_id: int, *, allowed_reporter_id=None, audit_logger=None):
     with conn.transaction():
+        if machine_id is None:
+            found = maintenance_repo.repair_machine(conn, service_id)
+            if found is None:
+                raise NotFound("Service record was not found")
+            machine_id = found["machine_id"]
         machine = maintenance_repo.lock_machine(conn, machine_id)
         if machine is None:
             raise NotFound("Machine was not found")
@@ -171,6 +217,9 @@ def complete_machine_service(conn, machine_id: int, service_id: int, completed_a
             raise NotFound("Service record was not found")
         if service["type"] != "service":
             raise Conflict("This record is not a service")
+        if allowed_reporter_id is not None and service["reported_by"] != allowed_reporter_id:
+            raise Forbidden("Service record is outside the signed-in operator's scope")
+        cost = service["cost"] if cost is None else cost
         state = _maintenance_state(machine, maintenance_repo.count_active_jobs(conn, machine_id))
         service_state = validate_service_start(state, service_id, service["created_at"])
         try:
@@ -190,12 +239,12 @@ def complete_machine_service(conn, machine_id: int, service_id: int, completed_a
         refreshed = dict(machine)
         refreshed["service_due_at_hours"] = due["service_due_at_hours"]
         availability = _sync_availability(conn, refreshed)
-        audit.write_audit(conn, actor_id, "repairs", service_id, "update", {
+        log_member3_action(conn, actor_id, "repairs", service_id, "update", {
             "type": "service",
             "state": "done",
             "next_service_due_at_hours": str(due["service_due_at_hours"]),
             "availability_status": availability,
-        })
+        }, shared_log_action=audit_logger)
         return {"service": updated, "next_service_due_at_hours": due["service_due_at_hours"], "availability_status": availability}
 
 

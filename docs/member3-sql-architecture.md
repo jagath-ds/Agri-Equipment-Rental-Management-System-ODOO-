@@ -4,7 +4,7 @@
 
 - `member3/business_logic/` is the persistence-free rule layer. Billing, job transitions, diesel validation, machine maintenance, and tool settlements remain ordinary Python and continue to be covered by unit tests.
 - `backend/schemas/member3.py` validates request payloads, including Decimal quantities, non-negative charges, allowed payment modes, and a four-digit confirmation code stored as text.
-- `backend/routers/member3.py` maps HTTP requests to service calls. Its factory requires the shared connection, permission, and authenticated identity providers. It is intentionally not mounted in `backend/main.py` while the team's RBAC contract is missing.
+- `backend/routers/member3.py` maps v4 `/api/...` requests to services. Its factory accepts Member 1's `get_db`, `allow(module, action)`, and `log_action` callables, then reads the returned `Access.user` and `Access.scope`. It remains unmounted in `backend/main.py` until the Member 3 schema proposal is approved and applied.
 - `backend/services/member3/` coordinates each business action. Services check ownership/state, call pure business rules, group writes in transactions, and write audit records.
 - `backend/repositories/member3/` contains static PostgreSQL statements and small `conn.execute(statement, values)` functions. No billing formula or API response logic lives in these repositories.
 - `docs/proposed_member3_migration_001.sql` is only a proposal. It is not loaded on application startup and has not been executed.
@@ -21,8 +21,8 @@ The proposed unique booking-bill index is necessary because row locks alone cann
 
 ## Current integration boundary
 
-Member 1's `backend/database.py` is the one Psycopg 3 pool used by the team. Member 3 does not create another pool. The branch has no shared authentication/RBAC provider yet. The route factory takes required providers (including explicit farmer-target authorization for tool checkout) and has no insecure defaults, and `backend/main.py` does not import or mount it. Before mounting, the team must define the permission names/scopes (including own-farmer records, staff payments, and owner financial views), approve the proposed schema migration, settle tool late-day rounding/deposit policy, and give Member 3 the Member 2 notification call for affected bookings.
+Member 1's `backend/database.py` is the one Psycopg 3 pool used by the team. Member 3 does not create another pool. The real JWT/RBAC provider now exists on Member 1's branch; Member 3 routes consume its `allow` dependency and `Access` record scope through explicit own/all checks and bound repository queries. Each write service calls Member 1's shared audit helper when the router supplies it. Member 2's notification hook is represented by a thin injected adapter; the Member 2 package itself is not merged. Member 1's app imports top-level modules from the `backend` working directory, whereas Member 3 currently imports the repo-root `backend` and `member3` packages. The shared launch path/package configuration must be reconciled before `backend.routers.member3` can be mounted. Before mounting, Member 1 must approve/apply the proposed schema migration and the team must settle notification and tool fee policies.
 
 ## Verification state
 
-The normal unit and repository safety suite can run locally without PostgreSQL. The real integration tests are only verified when they run against an isolated test database. A skipped PostgreSQL test is not a pass and does not verify database behavior.
+The Member 3 unit/router/repository safety suite can run locally without PostgreSQL. Member 1's integration/RBAC test module requires a real PostgreSQL connection and its test setup writes test rows; it was not run against a dummy or shared database. The three Member 3 PostgreSQL integration tests are opt-in and skipped without a dedicated test URL. A skipped PostgreSQL test is not a pass and does not verify database behavior.

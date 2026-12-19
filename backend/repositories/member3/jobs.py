@@ -2,7 +2,9 @@
 
 DAY_PLAN_SQL = """
 SELECT b.id AS booking_id, b.farmer_id, b.field_id, b.machine_id,
-       b.operator_id, b.start_at, b.end_at, b.rate, b.status, b.queue_no,
+       b.operator_id, b.start_at, b.end_at, b.rate,
+       CASE WHEN jl.paused_at IS NOT NULL AND jl.ended_at IS NULL THEN 'paused' ELSE b.status END AS status,
+       b.queue_no,
        f.name AS field_name, f.acres,
        u.name AS farmer_name, m.code AS machine_code,
        mt.name AS machine_type, mt.unit AS billing_unit
@@ -11,6 +13,7 @@ JOIN fields AS f ON f.id = b.field_id
 JOIN users AS u ON u.id = b.farmer_id
 JOIN machines AS m ON m.id = b.machine_id
 JOIN machine_types AS mt ON mt.id = b.machine_type_id
+LEFT JOIN job_logs AS jl ON jl.booking_id = b.id
 WHERE b.operator_id = %s
   AND b.start_at >= %s
   AND b.start_at < %s
@@ -20,7 +23,9 @@ ORDER BY b.start_at, b.queue_no, b.id
 
 GET_OPERATOR_JOB_SQL = """
 SELECT b.id AS booking_id, b.farmer_id, b.field_id, b.machine_id,
-       b.operator_id, b.start_at, b.end_at, b.rate, b.status, b.queue_no,
+       b.operator_id, b.start_at, b.end_at, b.rate,
+       CASE WHEN jl.paused_at IS NOT NULL AND jl.ended_at IS NULL THEN 'paused' ELSE b.status END AS status,
+       b.queue_no,
        f.name AS field_name, f.acres, u.name AS farmer_name,
        m.code AS machine_code, mt.name AS machine_type, mt.unit AS billing_unit,
        jl.started_at, jl.start_meter, jl.ended_at, jl.end_meter,
@@ -33,6 +38,25 @@ JOIN machines AS m ON m.id = b.machine_id
 JOIN machine_types AS mt ON mt.id = b.machine_type_id
 LEFT JOIN job_logs AS jl ON jl.booking_id = b.id
 WHERE b.id = %s AND b.operator_id = %s
+"""
+
+GET_JOB_SQL = """
+SELECT b.id AS booking_id, b.farmer_id, b.field_id, b.machine_id,
+       b.operator_id, b.start_at, b.end_at, b.rate,
+       CASE WHEN jl.paused_at IS NOT NULL AND jl.ended_at IS NULL THEN 'paused' ELSE b.status END AS status,
+       b.queue_no,
+       f.name AS field_name, f.acres, u.name AS farmer_name,
+       m.code AS machine_code, mt.name AS machine_type, mt.unit AS billing_unit,
+       jl.started_at, jl.start_meter, jl.ended_at, jl.end_meter,
+       jl.acres_covered, jl.photo_path, jl.paused_at, jl.stuck_seconds,
+       jl.billable_hours
+FROM bookings AS b
+JOIN fields AS f ON f.id = b.field_id
+JOIN users AS u ON u.id = b.farmer_id
+JOIN machines AS m ON m.id = b.machine_id
+JOIN machine_types AS mt ON mt.id = b.machine_type_id
+LEFT JOIN job_logs AS jl ON jl.booking_id = b.id
+WHERE b.id = %s
 """
 
 LOCK_BOOKING_SQL = """
@@ -126,6 +150,10 @@ def fetch_day_plan(conn, operator_id: int, start_utc, end_utc):
 
 def fetch_operator_job(conn, booking_id: int, operator_id: int):
     return conn.execute(GET_OPERATOR_JOB_SQL, (booking_id, operator_id)).fetchone()
+
+
+def fetch_job(conn, booking_id: int):
+    return conn.execute(GET_JOB_SQL, (booking_id,)).fetchone()
 
 
 def lock_booking(conn, booking_id: int):
