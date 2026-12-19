@@ -11,6 +11,24 @@ WARNING_HOURS = Decimal("10")
 ServiceStatus = Literal["not_configured", "ok", "warning", "due", "overdue"]
 
 
+def availability_status_for_counts(
+    service_status: ServiceStatus,
+    unresolved_repairs: int,
+    active_jobs: int,
+    active_services: int = 0,
+) -> str:
+    """Shared availability decision for an in-memory state or DB row counts."""
+    if unresolved_repairs > 0:
+        return "in_repair"
+    if active_services > 0:
+        return "in_service"
+    if active_jobs > 0:
+        return "busy"
+    if service_status in {"due", "overdue"}:
+        return "service_due"
+    return "available"
+
+
 def _decimal(value: Decimal | int | str, name: str) -> Decimal:
     if isinstance(value, (bool, float)):
         raise TypeError(f"{name} must be Decimal, int, or decimal string")
@@ -106,15 +124,12 @@ class MachineMaintenance:
 
     @property
     def availability_status(self) -> str:
-        if self.has_unresolved_repairs:
-            return "in_repair"
-        if self.has_active_service:
-            return "in_service"
-        if self.active_job_count:
-            return "busy"
-        if self.service_status in {"due", "overdue"}:
-            return "service_due"
-        return "available"
+        return availability_status_for_counts(
+            self.service_status,
+            sum(repair.is_open for repair in self.repairs),
+            self.active_job_count,
+            sum(service.is_open for service in self.services),
+        )
 
     @property
     def is_available_for_booking(self) -> bool:

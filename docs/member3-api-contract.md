@@ -1,51 +1,65 @@
-# Member 3 proposed API contract (provisional)
+# Member 3 API and integration contract
 
-The current Member 3 branch has no shared backend; a remote `origin/backendm1` branch contains a proposed FastAPI app and models and is not merged. These routes are proposals for integration into the team's FastAPI application; they do not create a competing application, database model, authentication system, or connection. All paths assume an authenticated organization context supplied by the shared backend. IDs are opaque strings. Timestamps use ISO 8601 with timezone. Money and measured quantities are serialized as decimal strings to avoid floating-point rounding.
+## Implementation state
 
-## Operations and maintenance
+This branch contains the `backendm1` merge and a Member 3 integration layer using Member 1's Psycopg 3 pool and schema. Member 3 routes are built by `backend.routers.member3.create_member3_router`, but are **not mounted** by `backend.main`. The router factory requires Member 1 to provide the shared connection dependency, database-backed permission dependency, authenticated user ID getter, billing scope provider, and a farmer-record authorization callback for tool checkout. There are no default or temporary authentication rules.
 
-| Method and path | Purpose | Request | Successful response |
-|---|---|---|---|
-| `GET /api/v1/operators/{operator_id}/day-plan?date=YYYY-MM-DD` | Read operator's assigned jobs | Date query | `{operator_id, date, jobs:[{job_id, booking_id, machine_id, customer_id, planned_start, location, status}]}` |
-| `POST /api/v1/jobs/{job_id}/start` | Start an assigned job | `{meter_reading:"123.4", started_at?:timestamp}` | `{job_id, status:"in_progress", started_at, starting_meter}` |
-| `POST /api/v1/jobs/{job_id}/pause` | Pause running job for a stuck condition or breakdown | `{meter_reading, reason:"stuck"|"breakdown", paused_at?:timestamp}` | `{job_id, status:"paused", paused_at, meter_reading}` |
-| `POST /api/v1/jobs/{job_id}/resume` | Resume paused job and accumulate pause duration | `{meter_reading, resumed_at?:timestamp}` | `{job_id, status:"in_progress", resumed_at, meter_reading, accumulated_stuck_minutes}` |
-| `POST /api/v1/jobs/{job_id}/end` | End and confirm a job; calculate engine hours, billable hours and final bill once | `{meter_reading, actual_acres:string, photo_reference:string, confirmation_code:string, ended_at?:timestamp}` | `{job_id, status:"completed", ending_meter, actual_acres, engine_hours, stuck_hours, billable_hours, photo_reference, bill}` |
-| `POST /api/v1/machines/{machine_id}/diesel-entries` | Record a fuel fill, optionally tied to a booking/job | `{litres:string, cost:string, recorded_at:timestamp, booking_id?:id}` | `{diesel_entry_id, machine_id, booking_id, litres, cost, recorded_at}` |
-| `POST /api/v1/machines/{machine_id}/breakdowns` | Report a breakdown and mark machine unavailable | `{description, reported_at:timestamp, booking_id?:id}` | `{repair_id, machine_id, booking_id, state:"open", availability_status:"in_repair"}` |
-| `POST /api/v1/machines/{machine_id}/repairs/{repair_id}/complete` | Complete one repair | `{completed_at:timestamp, details, cost:string}` | `{repair_id, state:"completed", cost, availability_status}` |
-| `POST /api/v1/machines/{machine_id}/services/start` | Start scheduled/preventive service | `{service_id, started_at:timestamp}` | `{service_id, state:"in_progress", availability_status:"in_service"}` |
-| `POST /api/v1/machines/{machine_id}/services/{service_id}/complete` | Complete service and advance due threshold | `{completed_at:timestamp, details, cost:string}` | `{service_id, state:"completed", engine_hours, next_service_due_at_hours, availability_status}` |
-| `GET /api/v1/machines/{machine_id}/service-status` | Read engine hours and service warning | None | `{machine_id, engine_hours, service_interval_hours, service_due_at_hours, service_status, availability_status}` |
+The route and service implementations are integration scaffolding against the current schema. The proposed migration in `docs/proposed_member3_migration_001.sql` has not been run. Until Member 1 approves and applies an agreed migration, SQL that refers to proposed columns will fail against a fresh copy of the present `backend/schema.sql`.
 
-## Tools, bills, and payments
+## Routes prepared by the router factory
 
-| Method and path | Purpose | Request | Successful response |
-|---|---|---|---|
-| `POST /api/v1/tools/{tool_id}/checkouts` | Check out one available small tool to the authenticated farmer | `{expected_return_at:timestamp, booked_days:string, condition_out}` | `{rental_id, tool_id, farmer_id, state:"checked_out", checked_out_at, expected_return_at, rental_per_day:"300", deposit:"1000"}` |
-| `POST /api/v1/tool-rentals/{rental_id}/check-in` | Record return condition and settle charges | `{checked_in_at:timestamp, condition_in, assessed_late_days:string, damage_charge:string, cleared_for_rental:boolean}` | `{rental_id, tool_id, farmer_id, state:"returned", charges:{rental, late_fee, damage, total}, deposit_settlement:{applied, refund_due, balance_due}, availability_status}` |
-| `POST /api/v1/jobs/{job_id}/bills` | Create final job bill | `{billing_mode:"hourly"|"acreage", booked_rate, starting_meter?, ending_meter?, stuck_hours?, actual_acres?, group_discount_percent?:string}` | `{bill_id, base_amount, discount_amount, gst_amount:"0", total_amount, amount_paid:"0", balance_due, status:"unpaid"}` |
-| `GET /api/v1/bills/{bill_id}` | Read bill and payment state | None | `{bill_id, lines, base_amount, discount_amount, gst_amount, total_amount, amount_paid, balance_due, status}` |
-| `POST /api/v1/bills/{bill_id}/payments` | Record a payment | `{amount, method, received_at, reference?:string}` | `{payment_id, bill_id, amount_paid, balance_due, status:"unpaid"|"partly_paid"|"paid"}` |
+All routes are under `/api/v1`. Every route requires the named shared permission; Member 1 must map these module/action names to the database-driven RBAC tables and enforce role and scope. Operator job services also compare the booking's assigned `operator_id` to the authenticated user ID. A job response does not select or return the farmer's four-digit confirmation code.
 
-Validation errors should return `422` with field details for bad meter order, negative quantities or charges, discounts outside 0–100%, invalid payment amounts, and overpayments. Missing resources should return `404`; invalid job or rental state transitions should return `409`. Shared backend should define its standard error envelope and authorization rules.
+| Method and path | Permission | Function |
+|---|---|---|
+| `GET /operators/me/day-plan?date=YYYY-MM-DD` | `jobs.read` | List the authenticated operator's assigned jobs for that local day. |
+| `GET /jobs/{job_id}` | `jobs.read` | Read one job only when assigned to the authenticated operator. |
+| `POST /jobs/{job_id}/start` | `jobs.update` | Start using `{meter_reading, started_at?}`. |
+| `POST /jobs/{job_id}/pause` | `jobs.update` | Pause using `{meter_reading, reason: "stuck"|"breakdown", paused_at?}`. |
+| `POST /jobs/{job_id}/resume` | `jobs.update` | Resume the paused job and add elapsed pause time. |
+| `POST /jobs/{job_id}/end` | `jobs.update` | Complete using `{meter_reading, actual_acres, photo_reference, confirmation_code, ended_at?}`. Bill generation and job completion share one transaction. |
+| `GET /machines` | `machines.read` | List machines with service warning information. |
+| `GET /machines/{machine_id}/diesel-entries` | `diesel.read` | List diesel entries for one machine. |
+| `POST /machines/{machine_id}/diesel-entries` | `diesel.create` | Create `{machine_id, booking_id?, litres, cost, recorded_at}`. `booking_id` may be omitted. |
+| `GET /repairs` | `repairs.read` | List repair and service records. |
+| `POST /machines/{machine_id}/breakdowns` | `repairs.create` | Create `{machine_id, booking_id?, issue, reported_at}`, mark unavailable, and return affected booking IDs for Member 2's notification integration. |
+| `POST /machines/{machine_id}/repairs/{repair_id}/complete` | `repairs.update` | Record `{machine_id, completion_details, cost, completed_at?}`. Other blockers still keep the machine unavailable. |
+| `POST /machines/{machine_id}/services/start` | `repairs.create` | Start a maintenance service. |
+| `POST /machines/{machine_id}/services/{service_id}/complete` | `repairs.update` | Record `{details, cost, completed_at?}` and advance service threshold. |
+| `GET /tools` | `tools.read` | List small tools and active tool rentals. |
+| `POST /tools/{tool_id}/checkouts` | `tools.create` | Check out with `{machine_id, farmer_id, days_booked, condition_out}`. |
+| `POST /tool-rentals/{rental_id}/check-in` | `tools.update` | Return using `{condition_in, damage_fee, assessed_late_days?, cleared_for_rental}` and settle deposit. |
+| `GET /bills` | `bills.read` | Return farmer-owned bills for `own` scope or all authorized bills for `all` scope. |
+| `GET /bills/{bill_id}` | `bills.read` | Read one bill with the same own/all billing scope check. |
+| `POST /payments` | `payments.create` | Record `{bill_id, amount, mode: "cash"|"upi"}`. |
+| `GET /payments` | `payments.read` | List payment records for authorized billing staff/owners. |
 
-## Business rules implemented in the provisional module
+The caller must ensure the permissions above represent actual Member 1 RBAC semantics. In particular, staff-only payment recording, role-scoped tool checkout, owner-only financial visibility, and farmer-own-bills access must be mapped explicitly before the router is mounted. Admin corrections and audit policy remain unimplemented pending the team's agreed rules.
 
-- Hour billing: `(ending meter - starting meter - stuck hours) × booked hourly rate`.
-- Acre billing: `actual acres × booked per-acre rate`.
-- A caller-supplied group discount percentage is applied to the base; values outside 0–100 are rejected. GST is fixed at zero per the supplied brief.
-- Payments cannot be negative or exceed the bill total. Status is `unpaid` at zero paid, `partly_paid` between zero and total, and `paid` at the total.
-- Tool charges are quantity × booked rate plus late and damage charges. A supplied discount only applies to the tool rental portion; it does not reduce late or damage charges. Whether agricultural group discounts should apply to tool rental itself is unresolved and needs team confirmation. The v4 example is Rs. 600 rent + Rs. 900 assessed late fees + Rs. 500 damage − Rs. 1,000 deposit = Rs. 1,000 due.
-- Tool late fees are Rs. 300 per late day under the v4 plan (`late fee = late days × Rs. 300`). Whether any partial late day rounds up, down, or proportionally is pending team confirmation. The rent amount comes from the booked rental rate.
-- Tool pricing is supplied through `ToolRentalPricing` rather than embedded in calculation code. Its v4 defaults are Rs. 300 per booked day, Rs. 300 per assessed late day, and a Rs. 1,000 deposit. Late-day counts passed to settlement are already assessed; the API/integration must follow the team's eventual partial-day rule.
-- Diesel records require machine ID, positive litres, non-negative cost, and a timezone-aware recorded time. `booking_id` is optional. Cost summation helpers filter an existing collection for a machine or booking; they do not replace shared reporting endpoints.
-- A reported breakdown creates an open repair record, which makes the machine unavailable. Completing one repair leaves it unavailable if other repairs, active jobs, service work, or due/overdue servicing still block booking. Maintenance helpers expose availability status for the shared booking service to check.
-- Service status is `warning` inside the 10-hour window before the threshold, `due` at the threshold, and `overdue` above it. Due and overdue block bookings. Successful service completion sets the next threshold to actual engine hours at completion plus the configured interval; ordinary repair completion leaves the threshold unchanged.
-- Job execution transitions are `assigned → in_progress ↔ paused → completed`. Each pause interval is accumulated. Engine hours are the physical meter difference (including any stuck time reflected by the meter); billable hours subtract accumulated stuck duration. On successful completion, hourly or acreage billing calls the existing tested billing helpers once in that in-memory execution result.
-- Confirmation codes are four-character digit strings, never integers, so leading zeros such as `0427` are preserved. Each transition checks operator ownership. The eventual API must also enforce the shared backend's operator RBAC permission and ownership scope.
-- Deposit settlement currently assumes the deposit offsets charges, with unused funds refundable and any excess charges due. **Unresolved ambiguity:** the brief does not say whether deposits must be applied to charges, refunded in full, or forfeited for damage/late return, nor what damage deductions or refund approval workflow applies. Confirm this policy before production use.
+## Business rules carried into services
 
-## Provisional location and integration dependencies
+- Job completion validates state, operator ownership, meter order, area, and four-digit code (string, retaining leading zeros). It stores meter/engine time separately from billable time. Stuck duration is not charged, but physical machine meter hours still advance servicing.
+- A completed hourly or acreage job creates one bill using the saved booking rate and booking-time group discount snapshot. GST is zero. Job log, bill, booking status, machine hours, and audit write run in one database transaction.
+- Payment insertion locks the bill row before calculating its balance. That serializes simultaneous payments for one bill; a negative amount or overpayment is rejected and the bill status becomes unpaid, partly paid, or paid.
+- Diesel litres must be positive; cost must be non-negative; timestamps must satisfy the pure business validation. A linked booking must use the same machine.
+- Repairs and servicing share the existing `repairs` table. Repair completion does not advance the service threshold. A successful service sets the next threshold to current physical engine hours plus configured interval. Due service blocks new bookings; the warning window begins ten hours before due.
+- Tool rent and late fees use saved rates, not current rates at return. The v4 defaults are Rs. 300 per booked day, Rs. 300 per assessed late day, and Rs. 1,000 deposit. The provisional deposit rule offsets rent, late fees and damage; surplus is refundable and a deficit is billed. The v4 example settles to Rs. 1,000 outstanding. Partial-day rounding and this general deposit allocation need team confirmation. A group discount is not applied to late fees or damage.
 
-`member3/business_logic/` contains persistence-free billing, job execution, diesel, maintenance, and tool-rental rules. The corresponding `tests/test_member3_*.py` files exercise them. A remote `origin/backendm1` branch contains a FastAPI entry point and SQLAlchemy models (`Booking`, `JobLog`, `Machine`, `Repair`, `ToolRental`, `Bill`, `Payment`, and RBAC `Permission`/`Role`), but it is deliberately not merged into this Member 3 branch. Do not add routes, database sessions, notifications, or duplicate models here. Integration requires Member 1's readiness and agreement on model mappings, permissions, and transactional reporting. The existing models have machine engine hours, service thresholds, booking-associated diesel fields, repair state and tool-rental charge/deposit fields; however, they have no separate billable-hours field, no unique bill constraint on `booking_id`, no completed repair/service timestamps/details, and no integrated API auth/RBAC dependency. Partial-day late-fee rounding and deposit allocation policy remain pending team confirmation. Affected-booking notification integration should call Member 2's agreed notification interface; this module intentionally does not implement notifications.
+## Direct SQL and safety
+
+Each SQL statement lives in `backend/repositories/member3/`. Values are passed separately to `conn.execute(STATEMENT, params)` with Psycopg `%s` placeholders. SQL text is never built from a user value. The current queries do not accept dynamic table or column names. Job completion locks booking and machine rows; payments lock the bill row; tool checkout locks the machine and checks for an active rental while holding that lock; repair and return flows lock their records. Database unique indexes are still needed to protect against duplicate bills/rentals if another writer does not follow the same locking protocol.
+
+For example, `WHERE id = %s` plus `(booking_id,)` tells PostgreSQL to treat the ID as a value. Text that looks like SQL therefore stays data and cannot add another command. `FOR UPDATE` asks PostgreSQL to make another transaction wait before changing the same row. `with conn.transaction()` commits all statements together, or rolls all of them back if any statement fails.
+
+## Required coordination before mounting
+
+1. Member 1 supplies and approves the auth/RBAC dependency contract, including role and record-scope enforcement, and migration review.
+2. Member 1 approves and applies the proposal after checking duplicate records and compatibility with current API/status conventions. Member 1's booking creation flow must capture `users.group_discount_pct` into the proposed `bookings.group_discount_pct` snapshot. Do not apply it from this branch.
+3. Confirm audit event field/action conventions and whether audit failures should abort each transaction.
+4. Member 2 supplies the notification interface for affected bookings; breakdown service currently returns those booking records and creates no competing notification system.
+5. Confirm partial-day late fee rounding and the general deposit allocation/refund policy.
+6. Configure an isolated PostgreSQL test database before claiming database integration tests. No production or shared database URL may be used for destructive test setup.
+
+## Beginner explanation
+
+The pure Python business logic remains the calculator and rule checker. A service coordinates one business action: it loads and locks the needed records, asks the pure logic to validate/calculate, asks a repository to run SQL, and records an audit event. Repositories contain only SQL and parameter binding. Pydantic schemas check the shape of incoming API data. The router connects HTTP requests to services, but it waits for the real authentication and permission dependencies before it can be mounted. This lets the evaluator see the SQL clearly without duplicating the team's database connection or authentication code.
