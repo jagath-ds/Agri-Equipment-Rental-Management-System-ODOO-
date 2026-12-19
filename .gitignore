@@ -36,6 +36,9 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
+# Local docs
+docs/member1/
+
 # Editors / IDEs
 .vscode/
 .idea/
