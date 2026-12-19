@@ -14,7 +14,9 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 
-const SHOW_DEV_PICKER = String(import.meta.env.VITE_SHOW_DEV_PICKER || 'true') === 'true';
+// Never allow the one-click dev login picker inside production builds.
+const SHOW_DEV_PICKER =
+  import.meta.env.DEV && String(import.meta.env.VITE_SHOW_DEV_PICKER || 'false') === 'true';
 
 const STANDARD_RATES = [
   { label_en: 'Tractor + Rotavator', label_hi: 'ट्रैक्टर + रोटावेटर', rate: '₹1,000 / hr' },
