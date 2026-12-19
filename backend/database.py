@@ -6,7 +6,7 @@ from config import settings
 pool = ConnectionPool(settings.database_url,
         open=False,
         check=ConnectionPool.check_connection,
-        kwargs={"row_factory": dict_row, "options": "-c timezone=UTC"},
+        kwargs={"row_factory": dict_row, "options": "-c timezone=Asia/Kolkata"},
 )
 
 def get_db():
@@ -15,4 +15,3 @@ def get_db():
             yield conn
         finally:
             conn.rollback()
-
