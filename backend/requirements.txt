@@ -1,5 +1,5 @@
 # Install with: pip install -r requirements.txt
-# Versions are fixed so all four of us run exactly the same code.
+# Pinned dependency versions for reproducible installs.
 fastapi==0.168.3
 uvicorn[standard]==0.58.0
 psycopg[binary,pool]==3.3.10

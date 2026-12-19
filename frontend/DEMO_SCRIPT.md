@@ -1,4 +1,4 @@
-# Dharti Agri Rentals — 5-Minute Demo Script (v4)
+# Dharti Agri Rentals — 5-Minute Demo Script
 
 **Password for all seeded accounts:** `password`  
 **URL:** `http://localhost:5173/` (or the `Network` address from Vite, on a phone on the same Wi-Fi)

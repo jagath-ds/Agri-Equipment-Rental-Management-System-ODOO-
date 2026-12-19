@@ -1,4 +1,4 @@
-# Member 3: how the code is organised
+# SQL & Concurrency Architecture
 
 | Folder | What is inside |
 |---|---|

@@ -1,10 +1,7 @@
-# Dharti Agri Rentals: backend
+# Dharti Agri Rentals — Backend
 
-- **Member 1:** login, permissions, admin, demo data, owner reports and SMS
-- **Member 2:** fields, bookings, callbacks and alerts
-- **Member 3:** jobs, bills, payments, repairs, tools and diesel (see `docs/member3-api-contract.md`)
-
-FastAPI and PostgreSQL, with plain SQL (no ORM).
+FastAPI and PostgreSQL backend with raw parameterized SQL (no ORM).
+Covers authentication, DB-driven RBAC, fields, bookings, callbacks, alerts, field jobs, billing, payments, repairs, small-tool rentals, diesel logs, owner reports, and SMS helpline integration (see `docs/operations-api-contract.md`).
 
 ## Set up (Command Prompt, from the `backend` folder)
 

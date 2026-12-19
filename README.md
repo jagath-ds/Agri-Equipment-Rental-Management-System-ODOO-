@@ -144,7 +144,7 @@ Key architectural decisions:
 │   ├── seed.py          # drops/recreates tables and loads demo data
 │   ├── seed_data.py     # seeded users, villages, fleet, jobs, repairs, loans & subsidy
 │   ├── .env.example
-│   └── README_member1.md
+│   └── README.md
 ├── frontend/
 │   ├── src/
 │   │   ├── api/         # client, config, auth, farmer, staff, operator, admin, demoUsers
@@ -159,11 +159,10 @@ Key architectural decisions:
 │   ├── .env.example
 │   ├── API_CONTRACT.md
 │   ├── DEMO_SCRIPT.md
-│   ├── README.md
-│   └── TECH_REVIEW_GUIDE.md
+│   └── README.md
 ├── docs/
-│   ├── member3-api-contract.md
-│   └── member3-sql-architecture.md
+│   ├── operations-api-contract.md
+│   └── sql-architecture.md
 ├── .gitignore
 └── README.md
 ```
@@ -317,7 +316,7 @@ npm run build
 2. Populate `SMS_GATEWAY_URL`, `SMS_GATEWAY_USER`, `SMS_GATEWAY_PASSWORD`, `SMS_WEBHOOK_KEY`, and `SMS_ONLY_TO` in `backend/.env`.
 3. Expose port `8000` over HTTPS (for example, `ngrok http 8000`) and register the `sms:received` webhook pointing to `https://<your-host>/api/sms/incoming`.
 
-Full step-by-step instructions and the `curl` webhook registration command are in [backend/README_member1.md](backend/README_member1.md).
+Full step-by-step instructions and the `curl` webhook registration command are in [backend/README.md](backend/README.md).
 
 > **Safety:** Always restrict `SMS_ONLY_TO` during demos — the seeded phone numbers are synthetic and may belong to real people.
 
@@ -325,13 +324,12 @@ Full step-by-step instructions and the `curl` webhook registration command are i
 
 ## Additional Documentation
 
-- [backend/README_member1.md](backend/README_member1.md) — Backend architecture notes & SMS webhook setup
-- [frontend/README.md](frontend/README.md) — Frontend phases, components & UX notes
+- [backend/README.md](backend/README.md) — Backend architecture notes & SMS webhook setup
+- [frontend/README.md](frontend/README.md) — Frontend modules, components & UX notes
 - [frontend/DEMO_SCRIPT.md](frontend/DEMO_SCRIPT.md) — Guided end-to-end demo walkthrough
 - [frontend/API_CONTRACT.md](frontend/API_CONTRACT.md) — Frontend API contract reference
-- [frontend/TECH_REVIEW_GUIDE.md](frontend/TECH_REVIEW_GUIDE.md) — Frontend technical review guide
-- [docs/member3-api-contract.md](docs/member3-api-contract.md) — Jobs, billing, repairs, tools & diesel API contract
-- [docs/member3-sql-architecture.md](docs/member3-sql-architecture.md) — SQL design & locking architecture notes
+- [docs/operations-api-contract.md](docs/operations-api-contract.md) — Jobs, billing, repairs, tools & diesel API contract
+- [docs/sql-architecture.md](docs/sql-architecture.md) — SQL design & locking architecture notes
 
 ---
 

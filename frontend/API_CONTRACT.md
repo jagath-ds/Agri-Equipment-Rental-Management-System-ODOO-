@@ -1,7 +1,7 @@
 # How the frontend talks to the backend
 
 All paths are in `src/api/config.js`. The full list, with every field, is at http://127.0.0.1:8000/docs.
-Rules for jobs, bills, repairs and tools are in `docs/member3-api-contract.md`.
+Rules for jobs, bills, repairs and tools are in `docs/operations-api-contract.md`.
 
 - Times are Indian time (`+05:30`). Amounts are numbers.
 - The browser calls `/api/...` on its own address and Vite passes it on to the backend, so phones work too.

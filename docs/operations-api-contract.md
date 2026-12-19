@@ -1,4 +1,4 @@
-# Member 3: jobs, billing, repairs and tools
+# Operations API Contract: Jobs, Billing, Repairs & Tools
 
 All routes start with `/api`. Times are Indian time (`+05:30`) and amounts are numbers.
 "Own" means the operator's own jobs and reports, or the farmer's own bills.
@@ -62,7 +62,7 @@ The machine list and "mark serviced" are in `routers/master_data.py`.
   Rs 600 + 900 + 500 = 2,000, so the Rs 1,000 deposit is kept and Rs 1,000 goes on a bill
   as 1 lot, with the rent, late fee, damage and deposit in the description.
 
-## To confirm with the team
+## Additional Policy Notes
 
 - Every day that has started after the due time counts as a full late day. Staff can send another
   number, or 0 to waive the fee, but only with `late_days_reason`. The counted days and the reason are kept
