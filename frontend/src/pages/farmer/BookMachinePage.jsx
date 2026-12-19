@@ -5,6 +5,7 @@ import { ArrowLeft, CalendarClock, CheckCircle2, Loader2, Tractor, User } from '
 import { API_PATHS } from '@/api/config';
 import { createBooking } from '@/api/farmer';
 import { useApiQuery } from '@/hooks/useApiQuery';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/hooks/useToast';
 import { useI18n } from '@/i18n';
 import { formatINR, formatIST } from '@/lib/format';
@@ -31,14 +32,37 @@ export function BookMachinePage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
+  const { isAllScope } = usePermissions();
+  const allScope = isAllScope('bookings');
 
   const initialMachineParam = searchParams.get('type') || '';
+  const callbackIdParam = searchParams.get('callback_id') || '';
+  const farmerIdParam = searchParams.get('farmer_id') || '';
+  const phoneParam = searchParams.get('phone') || '';
+
+  const [selectedFarmerId, setSelectedFarmerId] = useState(farmerIdParam);
   const [machineTypeId, setMachineTypeId] = useState('');
   const [fieldId, setFieldId] = useState('');
   const [crop, setCrop] = useState('Wheat');
   const [date, setDate] = useState('2026-12-20');
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [conflictError, setConflictError] = useState(null);
+
+  const { data: farmers = [] } = useApiQuery({
+    queryKey: ['farmers'],
+    path: API_PATHS.farmers,
+    enabled: allScope,
+  });
+
+  useEffect(() => {
+    if (!allScope || !farmers.length || selectedFarmerId) return;
+    if (phoneParam) {
+      const match = farmers.find((f) => f.phone === phoneParam);
+      if (match) setSelectedFarmerId(String(match.id));
+    } else if (!selectedFarmerId) {
+      setSelectedFarmerId(String(farmers[0].id));
+    }
+  }, [allScope, farmers, phoneParam, selectedFarmerId]);
 
   const { data: machineTypes = [], isLoading: mtLoading, isError: mtError, error: mtErr, refetch: refetchMt } =
     useApiQuery({ queryKey: ['machine-types'], path: API_PATHS.machineTypes, staleTime: 5 * 60 * 1000 });
@@ -76,6 +100,9 @@ export function BookMachinePage() {
     onSuccess: (booking) => {
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      if (callbackIdParam) {
+        queryClient.invalidateQueries({ queryKey: ['callbacks'] });
+      }
       pushToast({
         variant: 'success',
         title: t('book.successTitle'),
@@ -97,6 +124,8 @@ export function BookMachinePage() {
     if (!selectedSlot) return;
     setConflictError(null);
     bookMutation.mutate({
+      ...(allScope && selectedFarmerId ? { farmer_id: Number(selectedFarmerId) } : {}),
+      ...(callbackIdParam ? { callback_id: Number(callbackIdParam) } : {}),
       machine_type_id: Number(machineTypeId),
       field_id: Number(fieldId),
       crop,
@@ -138,6 +167,35 @@ export function BookMachinePage() {
             setConflictError(null);
           }}
         />
+      )}
+
+      {allScope && (
+        <Card className="border-emerald-200 bg-emerald-50/40 dark:border-emerald-900 dark:bg-emerald-950/20">
+          <CardContent className="flex flex-wrap items-end justify-between gap-3 p-4">
+            <div className="min-w-[220px] flex-1">
+              <label className="mb-1 block text-xs font-semibold tracking-wider text-emerald-800 uppercase dark:text-emerald-300">
+                {lang === 'hi' ? 'किसान चुनें' : 'Booking For Farmer'}
+                {callbackIdParam ? ` (Callback #${callbackIdParam})` : ''}
+              </label>
+              <select
+                value={selectedFarmerId}
+                onChange={(e) => setSelectedFarmerId(e.target.value)}
+                className="focus-ring h-11 w-full rounded-xl border border-emerald-300 bg-white px-3 text-sm text-slate-900 dark:border-emerald-800 dark:bg-slate-900 dark:text-slate-100"
+              >
+                {farmers.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {lang === 'hi' ? f.name_hi || f.name : f.name} — {f.phone} ({f.village_name})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Link to="/farmers">
+              <Button variant="outline" size="md">
+                {lang === 'hi' ? 'नया किसान जोड़ें' : '+ Quick New Farmer'}
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
       )}
 
       {/* Step 1: Machine type */}

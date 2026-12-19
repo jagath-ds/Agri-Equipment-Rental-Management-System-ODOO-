@@ -464,6 +464,109 @@ const BILLS = [
   },
 ];
 
+// --- Phase 3 Staff Mock Fixtures ---
+let nextFarmerId = 110;
+let FARMERS = [
+  { id: 101, name: 'Devendra Patidar', name_hi: 'देवेंद्र पाटीदार', phone: '9826011001', village_id: 1, village_name: 'Depalpur', village_name_hi: 'देपालपुर', group_discount_pct: 0, is_active: true },
+  { id: 102, name: 'Sunita Bai', name_hi: 'सुनीता बाई', phone: '9826011002', village_id: 2, village_name: 'Sanwer', village_name_hi: 'सांवेर', group_discount_pct: 10, is_active: true },
+  { id: 103, name: 'Mahesh Yadav', name_hi: 'महेश यादव', phone: '9826011003', village_id: 4, village_name: 'Betma', village_name_hi: 'बेटमा', group_discount_pct: 0, is_active: true },
+  { id: 104, name: 'Kailash Sharma', name_hi: 'कैलाश शर्मा', phone: '9826011004', village_id: 3, village_name: 'Mhow', village_name_hi: 'महू', group_discount_pct: 10, is_active: true },
+];
+
+let nextCallbackId = 10;
+let CALLBACKS = [
+  { id: 1, phone: '9826011003', farmer_id: 103, farmer_name: 'Mahesh Yadav', note: 'Asked about seed drill slot tomorrow morning', tries: 1, status: 'open', created_at: '2026-12-19T06:15:00Z' },
+  { id: 2, phone: '9826099112', farmer_id: null, farmer_name: null, note: 'New caller from Hatod — needs rotavator', tries: 2, status: 'open', created_at: '2026-12-19T07:40:00Z' },
+  { id: 3, phone: '9826011001', farmer_id: 101, farmer_name: 'Devendra Patidar', note: 'Confirmed arrival time for SD-02', tries: 1, status: 'closed', created_at: '2026-12-19T04:00:00Z' },
+];
+
+let MACHINES = [
+  { id: 1, code: 'TR-01', type_id: 1, type_name: 'Tractor + Rotavator', type_name_hi: 'ट्रैक्टर + रोटावेटर', status: 'busy', engine_hours: 412, service_due_at_hours: 420, service_warning: true, is_tool: false },
+  { id: 2, code: 'TR-02', type_id: 1, type_name: 'Tractor + Rotavator', type_name_hi: 'ट्रैक्टर + रोटावेटर', status: 'available', engine_hours: 290, service_due_at_hours: 400, service_warning: false, is_tool: false },
+  { id: 3, code: 'TR-03', type_id: 1, type_name: 'Tractor + Rotavator', type_name_hi: 'ट्रैक्टर + रोटावेटर', status: 'available', engine_hours: 350, service_due_at_hours: 400, service_warning: false, is_tool: false },
+  { id: 4, code: 'TR-04', type_id: 1, type_name: 'Tractor + Rotavator', type_name_hi: 'ट्रैक्टर + रोटावेटर', status: 'available', engine_hours: 498, service_due_at_hours: 500, service_warning: true, is_tool: false },
+  { id: 5, code: 'TR-05', type_id: 1, type_name: 'Tractor + Rotavator', type_name_hi: 'ट्रैक्टर + रोटावेटर', status: 'available', engine_hours: 185, service_due_at_hours: 300, service_warning: false, is_tool: false },
+  { id: 6, code: 'SD-01', type_id: 2, type_name: 'Seed Drill', type_name_hi: 'सीड ड्रिल', status: 'available', engine_hours: 120, service_due_at_hours: 250, service_warning: false, is_tool: false },
+  { id: 7, code: 'SD-02', type_id: 2, type_name: 'Seed Drill', type_name_hi: 'सीड ड्रिल', status: 'busy', engine_hours: 145, service_due_at_hours: 250, service_warning: false, is_tool: false },
+  { id: 8, code: 'CH-01', type_id: 3, type_name: 'Combine Harvester', type_name_hi: 'कम्बाइन हार्वेस्टर', status: 'in_repair', engine_hours: 615, service_due_at_hours: 620, service_warning: true, is_tool: false },
+  { id: 9, code: 'CH-02', type_id: 3, type_name: 'Combine Harvester', type_name_hi: 'कम्बाइन हार्वेस्टर', status: 'available', engine_hours: 380, service_due_at_hours: 500, service_warning: false, is_tool: false },
+  { id: 10, code: 'SR-01', type_id: 4, type_name: 'Straw Reaper', type_name_hi: 'स्ट्रॉ रीपर', status: 'available', engine_hours: 92, service_due_at_hours: 200, service_warning: false, is_tool: false },
+  { id: 11, code: 'SP-05', type_id: 5, type_name: 'Power Sprayer', type_name_hi: 'पावर स्प्रेयर', status: 'busy', engine_hours: 0, service_due_at_hours: 0, service_warning: false, is_tool: true },
+  { id: 12, code: 'PM-02', type_id: 5, type_name: 'Water Pump', type_name_hi: 'वॉटर पंप', status: 'available', engine_hours: 0, service_due_at_hours: 0, service_warning: false, is_tool: true },
+];
+
+let OPERATORS = [
+  { id: 4, name: 'Rameshwar Patidar', name_hi: 'रामेश्वर पाटीदार', phone: '9826000004', village_name: 'Gautampura', hourly_wage: 120, on_leave: false },
+  { id: 6, name: 'Vikram Solanki', name_hi: 'विक्रम सोलंकी', phone: '9826000006', village_name: 'Sanwer', hourly_wage: 130, on_leave: false },
+  { id: 7, name: 'Harish Meena', name_hi: 'हरीश मीना', phone: '9826000007', village_name: 'Depalpur', hourly_wage: 115, on_leave: true },
+  { id: 8, name: 'Santosh Parmar', name_hi: 'संतोष परमार', phone: '9826000008', village_name: 'Betma', hourly_wage: 120, on_leave: false },
+];
+
+let nextRepairId = 10;
+let REPAIRS = [
+  { id: 1, machine_id: 8, machine_code: 'CH-01', type: 'breakdown', issue: 'Thresher belt cracked mid-harvest', cost: 4200, status: 'open', reported_by: 'Vikram Solanki', created_at: '2026-12-19T08:30:00Z' },
+  { id: 2, machine_id: 4, machine_code: 'TR-04', type: 'service', issue: 'Engine oil & filter change due soon', cost: 1800, status: 'done', reported_by: 'Pooja Verma', created_at: '2026-12-14T10:00:00Z' },
+];
+
+let nextToolRentalId = 10;
+let TOOL_RENTALS = [
+  {
+    id: 1,
+    machine_id: 11,
+    tool_code: 'SP-05',
+    tool_name: 'Power Sprayer',
+    farmer_id: 103,
+    farmer_name: 'Mahesh Yadav',
+    farmer_phone: '9826011003',
+    out_at: '2026-12-14T04:30:00Z',
+    due_at: '2026-12-16T04:30:00Z',
+    returned_at: null,
+    days_booked: 2,
+    late_days: 3,
+    condition_out: 'Good working condition, full nozzle set',
+    condition_in: null,
+    deposit: 1000,
+    late_fee: 0,
+    damage_fee: 0,
+    refund: 0,
+    status: 'open',
+  },
+  {
+    id: 2,
+    machine_id: 12,
+    tool_code: 'PM-02',
+    tool_name: 'Water Pump',
+    farmer_id: 101,
+    farmer_name: 'Devendra Patidar',
+    farmer_phone: '9826011001',
+    out_at: '2026-12-10T04:30:00Z',
+    due_at: '2026-12-12T04:30:00Z',
+    returned_at: '2026-12-12T10:00:00Z',
+    days_booked: 2,
+    late_days: 0,
+    condition_out: 'Clean pump body',
+    condition_in: 'Returned clean, no damage',
+    deposit: 1000,
+    late_fee: 0,
+    damage_fee: 0,
+    refund: 1000,
+    status: 'closed',
+  },
+];
+
+let nextSmsId = 10;
+let SMS_MESSAGES = [
+  { id: 1, direction: 'out', phone: '9826011001', user_name: 'Devendra Patidar', text: 'आपकी सीड ड्रिल (SD-02 + TR-01) बुकिंग पक्की है। कतार #1, जॉब कोड: 4821।', status: 'sent', created_at: '2026-12-19T05:12:00Z' },
+  { id: 2, direction: 'out', phone: '9826011002', user_name: 'Sunita Bai', text: 'कम्बाइन हार्वेस्टर CH-01 मरम्मत में है। कृपया ऐप में Keep / Reschedule / Cancel चुनें।', status: 'failed', created_at: '2026-12-19T08:46:00Z' },
+  { id: 3, direction: 'in', phone: '9826011003', user_name: 'Mahesh Yadav', text: 'Kal subah seed drill milega kya?', status: 'received', created_at: '2026-12-19T06:14:00Z' },
+];
+
+let nextPaymentId = 10;
+let PAYMENTS = [
+  { id: 1, bill_id: 1, farmer_name: 'Devendra Patidar', amount: 2000, mode: 'upi', received_by: 'Pooja Verma', created_at: '2026-12-17T11:00:00Z' },
+  { id: 2, bill_id: 3, farmer_name: 'Devendra Patidar', amount: 2700, mode: 'cash', received_by: 'Pooja Verma', created_at: '2026-12-08T14:00:00Z' },
+];
+
 function delay(ms = 140) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -677,13 +780,19 @@ export async function mockDispatch(path, { method = 'GET', body = null, params =
       }
       const mt = MACHINE_TYPES.find((m) => m.id === Number(body?.machine_type_id)) || MACHINE_TYPES[0];
       const field = FIELDS.find((f) => f.id === Number(body?.field_id)) || FIELDS[0];
+      const targetFarmer = body?.farmer_id
+        ? FARMERS.find((f) => f.id === Number(body.farmer_id))
+        : null;
+      const farmerId = targetFarmer?.id || me.user.id;
+      const farmerName = targetFarmer?.name || me.user.name;
+      const farmerPhone = targetFarmer?.phone || me.user.phone;
       const queueNo = BOOKINGS.filter((b) => b.status === 'booked').length + 1;
       const jobCode = String(1000 + Math.floor(Math.random() * 9000));
       const newBooking = {
         id: nextBookingId++,
-        farmer_id: me.user.id,
-        farmer_name: me.user.name,
-        farmer_phone: me.user.phone,
+        farmer_id: farmerId,
+        farmer_name: farmerName,
+        farmer_phone: farmerPhone,
         field_id: field.id,
         field_name: field.name,
         acres: field.acres,
@@ -708,19 +817,38 @@ export async function mockDispatch(path, { method = 'GET', body = null, params =
         created_at: new Date().toISOString(),
       };
       BOOKINGS = [newBooking, ...BOOKINGS];
+      // Auto-close callback when staff booked via "Book now" from the Callbacks screen
+      if (body?.callback_id) {
+        const cbIdx = CALLBACKS.findIndex((c) => c.id === Number(body.callback_id));
+        if (cbIdx !== -1) CALLBACKS[cbIdx] = { ...CALLBACKS[cbIdx], status: 'closed' };
+      }
+      const textHi = `आपकी ${mt.name_hi} (${newBooking.machine_code}) बुकिंग पक्की है। कतार नंबर: ${queueNo}, जॉब कोड: ${jobCode}।`;
+      const textEn = `Your ${mt.name} (${newBooking.machine_code}) booking is confirmed. Queue #${queueNo}, Job Code: ${jobCode}.`;
       NOTIFICATIONS = [
         {
           id: Date.now(),
-          user_id: me.user.id,
+          user_id: farmerId,
           booking_id: newBooking.id,
           type: 'confirm',
-          text_hi: `आपकी ${mt.name_hi} (${newBooking.machine_code}) बुकिंग पक्की है। कतार नंबर: ${queueNo}, जॉब कोड: ${jobCode}।`,
-          text_en: `Your ${mt.name} (${newBooking.machine_code}) booking is confirmed. Queue #${queueNo}, Job Code: ${jobCode}.`,
+          text_hi: textHi,
+          text_en: textEn,
           response: null,
           is_read: false,
           created_at: new Date().toISOString(),
         },
         ...NOTIFICATIONS,
+      ];
+      SMS_MESSAGES = [
+        {
+          id: nextSmsId++,
+          direction: 'out',
+          phone: farmerPhone,
+          user_name: farmerName,
+          text: textHi,
+          status: 'sent',
+          created_at: new Date().toISOString(),
+        },
+        ...SMS_MESSAGES,
       ];
       return newBooking;
     }
@@ -813,6 +941,407 @@ export async function mockDispatch(path, { method = 'GET', body = null, params =
     const total_due = items.reduce((s, b) => s + b.due_amount, 0);
     const total_paid = items.reduce((s, b) => s + b.paid_amount, 0);
     return { summary: { total_due, total_paid, count: items.length }, items };
+  }
+
+  // SEND PAYMENT REMINDERS
+  if (path === `${API_PATHS.bills}/remind` && upper === 'POST') {
+    const perm = getPerm(me, 'payments');
+    if (!perm?.can_create) return mockError(403, 'Not allowed to send reminders.');
+    const dueBills = BILLS.filter((b) => b.due_amount > 0);
+    const notifiedFarmerIds = new Set();
+    dueBills.forEach((b) => {
+      if (notifiedFarmerIds.has(b.farmer_id)) return;
+      notifiedFarmerIds.add(b.farmer_id);
+      const farmer = FARMERS.find((f) => f.id === b.farmer_id);
+      const textHi = `आपके खाते में ₹${b.due_amount} बकाया हैं। कृपया नकद या UPI से भुगतान करें।`;
+      const textEn = `You have ₹${b.due_amount} due in your khata balance. Please pay via Cash or UPI.`;
+      NOTIFICATIONS = [
+        { id: Date.now() + b.id, user_id: b.farmer_id, booking_id: null, type: 'reminder', text_hi: textHi, text_en: textEn, response: null, is_read: false, created_at: new Date().toISOString() },
+        ...NOTIFICATIONS,
+      ];
+      if (farmer) {
+        SMS_MESSAGES = [
+          { id: nextSmsId++, direction: 'out', phone: farmer.phone, user_name: farmer.name, text: textHi, status: 'sent', created_at: new Date().toISOString() },
+          ...SMS_MESSAGES,
+        ];
+      }
+    });
+    return { ok: true, count: notifiedFarmerIds.size };
+  }
+
+  // PAYMENTS
+  if (path === API_PATHS.payments) {
+    const perm = getPerm(me, 'payments');
+    if (upper === 'GET') {
+      if (!perm?.can_read) return mockError(403, 'Not allowed to view payments.');
+      return PAYMENTS;
+    }
+    if (upper === 'POST') {
+      if (!perm?.can_create) return mockError(403, 'Not allowed to record payments.');
+      const bill = BILLS.find((b) => b.id === Number(body?.bill_id));
+      if (!bill) return mockError(404, 'Bill not found.');
+      const amt = Math.min(Number(body?.amount || 0), bill.due_amount);
+      if (amt <= 0) return mockError(400, 'Enter a valid payment amount.');
+      bill.paid_amount += amt;
+      bill.due_amount -= amt;
+      bill.status = bill.due_amount === 0 ? 'paid' : 'partly_paid';
+      const farmer = FARMERS.find((f) => f.id === bill.farmer_id);
+      const row = {
+        id: nextPaymentId++,
+        bill_id: bill.id,
+        farmer_name: farmer?.name || `Farmer #${bill.farmer_id}`,
+        amount: amt,
+        mode: body?.mode === 'upi' ? 'upi' : 'cash',
+        received_by: me.user.name,
+        created_at: new Date().toISOString(),
+      };
+      PAYMENTS = [row, ...PAYMENTS];
+      return { payment: row, bill };
+    }
+  }
+
+  // CALLBACKS (v4 workflow: open oldest first, close, not_reachable increments tries)
+  if (path === API_PATHS.callbacks) {
+    const perm = getPerm(me, 'callbacks');
+    if (upper === 'GET') {
+      if (!perm?.can_read) return mockError(403, 'Not allowed to view callbacks.');
+      const statusFilter = params?.status || 'open';
+      const list = statusFilter === 'all' ? CALLBACKS : CALLBACKS.filter((c) => c.status === statusFilter);
+      return [...list].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+    }
+    if (upper === 'POST') {
+      if (!perm?.can_create) return mockError(403, 'Not allowed to log callbacks.');
+      const phone = normalizePhone(body?.phone);
+      const existing = FARMERS.find((f) => f.phone === phone);
+      const row = {
+        id: nextCallbackId++,
+        phone,
+        farmer_id: existing?.id || null,
+        farmer_name: existing?.name || null,
+        note: String(body?.note || '').trim(),
+        tries: 1,
+        status: 'open',
+        created_at: new Date().toISOString(),
+      };
+      CALLBACKS = [...CALLBACKS, row];
+      return row;
+    }
+  }
+  const cbMatch = path.match(/^\/api\/callbacks\/(\d+)\/(close|not_reachable)$/);
+  if (cbMatch && upper === 'POST') {
+    const perm = getPerm(me, 'callbacks');
+    if (!perm?.can_update) return mockError(403, 'Not allowed to update callbacks.');
+    const id = Number(cbMatch[1]);
+    const action = cbMatch[2];
+    const idx = CALLBACKS.findIndex((c) => c.id === id);
+    if (idx === -1) return mockError(404, 'Callback not found.');
+    if (action === 'close') {
+      CALLBACKS[idx] = { ...CALLBACKS[idx], status: 'closed' };
+    } else {
+      CALLBACKS[idx] = { ...CALLBACKS[idx], tries: CALLBACKS[idx].tries + 1 };
+    }
+    return CALLBACKS[idx];
+  }
+
+  // FARMERS (list + 30-second quick create with optional first field)
+  if (path === API_PATHS.farmers) {
+    const perm = getPerm(me, 'farmers');
+    if (upper === 'GET') {
+      if (!perm?.can_read) return mockError(403, 'Not allowed to view farmers.');
+      const q = String(params?.q || '').trim().toLowerCase();
+      if (!q) return FARMERS;
+      return FARMERS.filter(
+        (f) => f.name.toLowerCase().includes(q) || f.phone.includes(q) || (f.village_name || '').toLowerCase().includes(q)
+      );
+    }
+    if (upper === 'POST') {
+      if (!perm?.can_create) return mockError(403, 'Not allowed to create farmers.');
+      const phone = normalizePhone(body?.phone);
+      const village = VILLAGES.find((v) => v.id === Number(body?.village_id)) || VILLAGES[0];
+      const newFarmer = {
+        id: nextFarmerId++,
+        name: String(body?.name || '').trim(),
+        name_hi: String(body?.name || '').trim(),
+        phone,
+        village_id: village.id,
+        village_name: village.name,
+        village_name_hi: village.name_hi,
+        group_discount_pct: 0,
+        is_active: true,
+      };
+      FARMERS = [newFarmer, ...FARMERS];
+      if (body?.field_name && Number(body?.input_value) > 0) {
+        const unit = body?.input_unit === 'bigha' ? 'bigha' : 'acre';
+        const acres = unit === 'bigha' ? Number((Number(body.input_value) * village.bigha_to_acre).toFixed(2)) : Number(Number(body.input_value).toFixed(2));
+        FIELDS = [
+          {
+            id: nextFieldId++,
+            farmer_id: newFarmer.id,
+            village_id: village.id,
+            village_name: village.name,
+            village_name_hi: village.name_hi,
+            name: String(body.field_name).trim(),
+            acres,
+            updated_at: new Date().toISOString(),
+          },
+          ...FIELDS,
+        ];
+      }
+      return newFarmer;
+    }
+  }
+
+  // MACHINES
+  if (path === API_PATHS.machines && upper === 'GET') {
+    const perm = getPerm(me, 'machines');
+    if (!perm?.can_read) return mockError(403, 'Not allowed to view machines.');
+    return MACHINES;
+  }
+  const machineMatch = path.match(/^\/api\/machines\/(\d+)$/);
+  if (machineMatch && upper === 'PATCH') {
+    const perm = getPerm(me, 'machines');
+    if (!perm?.can_update) return mockError(403, 'Not allowed to update machines.');
+    const id = Number(machineMatch[1]);
+    const idx = MACHINES.findIndex((m) => m.id === id);
+    if (idx === -1) return mockError(404, 'Machine not found.');
+    const nextDue = body?.mark_serviced ? MACHINES[idx].engine_hours + 200 : MACHINES[idx].service_due_at_hours;
+    MACHINES[idx] = {
+      ...MACHINES[idx],
+      status: body?.status || MACHINES[idx].status,
+      service_due_at_hours: nextDue,
+      service_warning: body?.mark_serviced ? false : MACHINES[idx].service_warning,
+    };
+    return MACHINES[idx];
+  }
+
+  // OPERATORS LEAVE
+  if (path === `${API_PATHS.users}/operators` && upper === 'GET') {
+    return OPERATORS;
+  }
+  const opLeaveMatch = path.match(/^\/api\/users\/(\d+)\/leave$/);
+  if (opLeaveMatch && upper === 'PATCH') {
+    const perm = getPerm(me, 'machines');
+    if (!perm?.can_update) return mockError(403, 'Not allowed to update operator leave.');
+    const id = Number(opLeaveMatch[1]);
+    const idx = OPERATORS.findIndex((o) => o.id === id);
+    if (idx === -1) return mockError(404, 'Operator not found.');
+    OPERATORS[idx] = { ...OPERATORS[idx], on_leave: Boolean(body?.on_leave) };
+    return OPERATORS[idx];
+  }
+
+  // REPAIRS
+  if (path === API_PATHS.repairs) {
+    const perm = getPerm(me, 'repairs');
+    if (upper === 'GET') {
+      if (!perm?.can_read) return mockError(403, 'Not allowed to view repairs.');
+      return REPAIRS;
+    }
+    if (upper === 'POST') {
+      if (!perm?.can_create) return mockError(403, 'Not allowed to log repairs.');
+      const m = MACHINES.find((x) => x.id === Number(body?.machine_id));
+      if (!m) return mockError(404, 'Machine not found.');
+      m.status = 'in_repair';
+      const row = {
+        id: nextRepairId++,
+        machine_id: m.id,
+        machine_code: m.code,
+        type: body?.type === 'service' ? 'service' : 'breakdown',
+        issue: String(body?.issue || '').trim(),
+        cost: Number(body?.cost || 0),
+        status: 'open',
+        reported_by: me.user.name,
+        created_at: new Date().toISOString(),
+      };
+      REPAIRS = [row, ...REPAIRS];
+      return row;
+    }
+  }
+  const repairDoneMatch = path.match(/^\/api\/repairs\/(\d+)\/done$/);
+  if (repairDoneMatch && upper === 'POST') {
+    const perm = getPerm(me, 'repairs');
+    if (!perm?.can_update) return mockError(403, 'Not allowed to update repairs.');
+    const id = Number(repairDoneMatch[1]);
+    const idx = REPAIRS.findIndex((r) => r.id === id);
+    if (idx === -1) return mockError(404, 'Repair not found.');
+    REPAIRS[idx] = { ...REPAIRS[idx], status: 'done', cost: body?.cost !== undefined ? Number(body.cost) : REPAIRS[idx].cost };
+    const m = MACHINES.find((x) => x.id === REPAIRS[idx].machine_id);
+    if (m) m.status = 'available';
+    return REPAIRS[idx];
+  }
+
+  // TOOLS COUNTER
+  if (path === API_PATHS.tools && upper === 'GET') {
+    const perm = getPerm(me, 'tools');
+    if (!perm?.can_read) return mockError(403, 'Not allowed to view tools.');
+    return {
+      tools: MACHINES.filter((m) => m.is_tool),
+      rentals: TOOL_RENTALS,
+    };
+  }
+  if (path === `${API_PATHS.tools}/checkout` && upper === 'POST') {
+    const perm = getPerm(me, 'tools');
+    if (!perm?.can_create) return mockError(403, 'Not allowed to check out tools.');
+    const tool = MACHINES.find((m) => m.id === Number(body?.machine_id) && m.is_tool);
+    const farmer = FARMERS.find((f) => f.id === Number(body?.farmer_id));
+    if (!tool || !farmer) return mockError(404, 'Tool or farmer not found.');
+    tool.status = 'busy';
+    const daysBooked = Math.max(1, Number(body?.days_booked || 1));
+    const now = new Date();
+    const due = new Date(now.getTime() + daysBooked * 86400000);
+    const row = {
+      id: nextToolRentalId++,
+      machine_id: tool.id,
+      tool_code: tool.code,
+      tool_name: tool.type_name,
+      farmer_id: farmer.id,
+      farmer_name: farmer.name,
+      farmer_phone: farmer.phone,
+      out_at: now.toISOString(),
+      due_at: due.toISOString(),
+      returned_at: null,
+      days_booked: daysBooked,
+      late_days: 0,
+      condition_out: String(body?.condition_out || 'Good'),
+      condition_in: null,
+      deposit: 1000,
+      late_fee: 0,
+      damage_fee: 0,
+      refund: 0,
+      status: 'open',
+    };
+    TOOL_RENTALS = [row, ...TOOL_RENTALS];
+    return row;
+  }
+  const checkinMatch = path.match(/^\/api\/tools\/rentals\/(\d+)\/checkin$/);
+  if (checkinMatch && upper === 'POST') {
+    const perm = getPerm(me, 'tools');
+    if (!perm?.can_update) return mockError(403, 'Not allowed to check in tools.');
+    const id = Number(checkinMatch[1]);
+    const idx = TOOL_RENTALS.findIndex((r) => r.id === id);
+    if (idx === -1) return mockError(404, 'Tool rental not found.');
+    const rental = TOOL_RENTALS[idx];
+    const damageFee = Math.max(0, Number(body?.damage_fee || 0));
+    const rent = rental.days_booked * 300;
+    const lateFee = rental.late_days * 300;
+    const totalDeductions = lateFee + damageFee;
+    const refund = Math.max(0, rental.deposit - totalDeductions);
+    const extraToKhata = Math.max(0, totalDeductions - rental.deposit);
+    TOOL_RENTALS[idx] = {
+      ...rental,
+      returned_at: new Date().toISOString(),
+      condition_in: String(body?.condition_in || 'Returned'),
+      late_fee: lateFee,
+      damage_fee: damageFee,
+      refund,
+      status: 'closed',
+    };
+    const tool = MACHINES.find((m) => m.id === rental.machine_id);
+    if (tool) tool.status = 'available';
+    if (extraToKhata > 0) {
+      BILLS.unshift({
+        id: Date.now(),
+        farmer_id: rental.farmer_id,
+        booking_id: null,
+        description: `${rental.tool_name} (${rental.tool_code}) — extra late/damage after ₹1,000 deposit`,
+        description_hi: `${rental.tool_name} (${rental.tool_code}) — ₹1,000 जमा के बाद अतिरिक्त शुल्क`,
+        meter_start: null,
+        meter_end: null,
+        stuck_hours: 0,
+        qty: rental.days_booked,
+        unit: 'day',
+        rate: 300,
+        discount: 0,
+        late_fee: lateFee,
+        damage_fee: damageFee,
+        deposit_adjusted: rental.deposit,
+        gst_amount: 0,
+        amount: extraToKhata,
+        paid_amount: 0,
+        due_amount: extraToKhata,
+        status: 'unpaid',
+        created_at: new Date().toISOString(),
+      });
+    }
+    return {
+      rental: TOOL_RENTALS[idx],
+      settlement: { rent, late_fee: lateFee, damage_fee: damageFee, deposit: rental.deposit, refund, extra_to_khata: extraToKhata },
+    };
+  }
+
+  // RAIN ALERT (targets selected villages & date)
+  if (path === API_PATHS.rainAlert && upper === 'POST') {
+    const perm = getPerm(me, 'notifications');
+    if (!perm?.can_create) return mockError(403, 'Not allowed to send rain alerts.');
+    const villageNames = body?.village_names || [];
+    const targetBookings = BOOKINGS.filter(
+      (b) => b.status === 'booked' && (!villageNames.length || villageNames.includes(b.village_name))
+    );
+    targetBookings.forEach((b) => {
+      b.delay_flag = 'rain';
+      const textHi = `${b.village_name_hi} में ${body?.date || ''} को बारिश की संभावना है। बुकिंग #${b.id} के लिए रखें / समय बदलें / रद्द करें चुनें।`;
+      const textEn = `Rain expected in ${b.village_name} on ${body?.date || ''}. Choose Keep / Reschedule / Cancel for booking #${b.id}.`;
+      NOTIFICATIONS = [
+        { id: Date.now() + b.id, user_id: b.farmer_id, booking_id: b.id, type: 'rain', text_hi: textHi, text_en: textEn, response: null, is_read: false, created_at: new Date().toISOString() },
+        ...NOTIFICATIONS,
+      ];
+      SMS_MESSAGES = [
+        { id: nextSmsId++, direction: 'out', phone: b.farmer_phone, user_name: b.farmer_name, text: textHi, status: 'sent', created_at: new Date().toISOString() },
+        ...SMS_MESSAGES,
+      ];
+    });
+    return { ok: true, count: targetBookings.length, bookings: targetBookings.map((b) => ({ id: b.id, farmer_name: b.farmer_name, village: b.village_name })) };
+  }
+
+  // SEND TARGETED MESSAGE (creates notifications + sms_messages)
+  if (path === API_PATHS.sendMessage && upper === 'POST') {
+    const perm = getPerm(me, 'notifications');
+    if (!perm?.can_create) return mockError(403, 'Not allowed to send messages.');
+    let recipients = [];
+    if (body?.target_type === 'farmer') {
+      const f = FARMERS.find((x) => x.id === Number(body.farmer_id));
+      if (f) recipients = [f];
+    } else if (body?.target_type === 'village') {
+      recipients = FARMERS.filter((f) => f.village_id === Number(body.village_id));
+    } else if (body?.target_type === 'booking') {
+      const b = BOOKINGS.find((x) => x.id === Number(body.booking_id));
+      if (b) recipients = [{ id: b.farmer_id, name: b.farmer_name, phone: b.farmer_phone }];
+    }
+    recipients.forEach((r, idx) => {
+      NOTIFICATIONS = [
+        {
+          id: Date.now() + idx,
+          user_id: r.id,
+          booking_id: body?.booking_id ? Number(body.booking_id) : null,
+          type: body?.type || 'custom',
+          text_hi: body?.text_hi || '',
+          text_en: body?.text_en || '',
+          response: null,
+          is_read: false,
+          created_at: new Date().toISOString(),
+        },
+        ...NOTIFICATIONS,
+      ];
+      SMS_MESSAGES = [
+        {
+          id: nextSmsId++,
+          direction: 'out',
+          phone: r.phone,
+          user_name: r.name,
+          text: body?.text_hi || body?.text_en || '',
+          status: 'sent',
+          created_at: new Date().toISOString(),
+        },
+        ...SMS_MESSAGES,
+      ];
+    });
+    return { ok: true, sent_count: recipients.length };
+  }
+
+  // SMS MESSAGES LOG
+  if (path === API_PATHS.smsMessages && upper === 'GET') {
+    const perm = getPerm(me, 'logs');
+    if (!perm?.can_read) return mockError(403, 'Not allowed to view SMS logs.');
+    return [...SMS_MESSAGES].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   }
 
   // Debug error triggers

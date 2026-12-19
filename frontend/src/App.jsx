@@ -14,6 +14,13 @@ import { BookingsPage } from '@/pages/farmer/BookingsPage';
 import { BookingDetailPage } from '@/pages/farmer/BookingDetailPage';
 import { NotificationsPage } from '@/pages/farmer/NotificationsPage';
 import { BillsPage } from '@/pages/farmer/BillsPage';
+import { CallbacksPage } from '@/pages/staff/CallbacksPage';
+import { FarmersPage } from '@/pages/staff/FarmersPage';
+import { ScheduleBoardPage } from '@/pages/staff/ScheduleBoardPage';
+import { SendMessagesPage } from '@/pages/staff/SendMessagesPage';
+import { MachinesPage } from '@/pages/staff/MachinesPage';
+import { ToolsCounterPage } from '@/pages/staff/ToolsCounterPage';
+import { BillingDeskPage } from '@/pages/staff/BillingDeskPage';
 
 // Redirects root path "/" to the user's permission-based landing screen or /login.
 function HomeRedirect() {
@@ -92,7 +99,7 @@ export function App() {
           path="/callbacks"
           element={
             <RouteGuard module="callbacks">
-              <PhasePlaceholderPage titleKey="nav.modules.callbacks" module="callbacks" phase={3} />
+              <CallbacksPage />
             </RouteGuard>
           }
         />
@@ -100,7 +107,7 @@ export function App() {
           path="/schedule"
           element={
             <RouteGuard module="bookings" requireAllScope>
-              <PhasePlaceholderPage titleKey="nav.modules.schedule" module="bookings" phase={3} />
+              <ScheduleBoardPage />
             </RouteGuard>
           }
         />
@@ -108,7 +115,7 @@ export function App() {
           path="/send-messages"
           element={
             <RouteGuard module="notifications" requireAction="create" requireAllScope>
-              <PhasePlaceholderPage titleKey="nav.modules.sendMessages" module="notifications" phase={3} />
+              <SendMessagesPage />
             </RouteGuard>
           }
         />
@@ -116,7 +123,7 @@ export function App() {
           path="/farmers"
           element={
             <RouteGuard module="farmers">
-              <PhasePlaceholderPage titleKey="nav.modules.farmers" module="farmers" phase={3} />
+              <FarmersPage />
             </RouteGuard>
           }
         />
@@ -124,7 +131,7 @@ export function App() {
           path="/machines"
           element={
             <RouteGuard module="machines">
-              <PhasePlaceholderPage titleKey="nav.modules.machines" module="machines" phase={3} />
+              <MachinesPage />
             </RouteGuard>
           }
         />
@@ -132,7 +139,7 @@ export function App() {
           path="/tools"
           element={
             <RouteGuard module="tools">
-              <PhasePlaceholderPage titleKey="nav.modules.tools" module="tools" phase={3} />
+              <ToolsCounterPage />
             </RouteGuard>
           }
         />
@@ -140,7 +147,7 @@ export function App() {
           path="/payments"
           element={
             <RouteGuard module="payments">
-              <PhasePlaceholderPage titleKey="nav.modules.payments" module="payments" phase={3} />
+              <BillingDeskPage />
             </RouteGuard>
           }
         />
