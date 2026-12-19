@@ -8,7 +8,7 @@ All routes start with `/api`. Times are Indian time (`+05:30`) and amounts are n
 | `GET /jobs` | jobs: read | Today's jobs, plus any job that is still running |
 | `GET /jobs/{booking_id}` | jobs: read | One job |
 | `POST /jobs/{booking_id}/start` | jobs: update | `{meter_reading}` |
-| `POST /jobs/{booking_id}/pause` | jobs: update | `{reason: "stuck" or "breakdown", meter_reading?}` |
+| `POST /jobs/{booking_id}/pause` | jobs: update | `{reason: "stuck" or "breakdown", meter_reading?}`, answers with `needs_breakdown_report` and `machine_ids` |
 | `POST /jobs/{booking_id}/resume` | jobs: update | No body |
 | `POST /jobs/{booking_id}/end` | jobs: update | `{meter_reading, actual_acres, confirmation_code, photo_reference?}`, makes the bill |
 | `GET /diesel`, `POST /diesel` | diesel: read, create | `{machine_id, litres, cost, booking_id?, recorded_at?}` |
@@ -36,10 +36,22 @@ The machine list and "mark serviced" are in `routers/master_data.py`.
 - A machine is in repair while a breakdown or service is open, or when its service is due.
 - A breakdown asks every farmer with a later booking on that machine: KEEP, NEW or CANCEL.
 - An operator can report a breakdown only for a machine they have a job with. The job is found for them.
+- If a pause is longer than the time on the meter, the job is billed for 0 hours instead of being refused.
+- A job billed by the acre needs more than 0 acres. A bill of Rs 0 is saved as paid.
+- Pausing with the reason "breakdown" does not report a repair, because only the operator knows which of
+  the two machines broke. When `needs_breakdown_report` is true, ask, then send `POST /repairs`.
+- A breakdown also tells all active staff and the owner, and the farmer whose job is running, in the app
+  only (type `breakdown`, no answer needed). The farmer also gets an app message with each bill (type `bill`).
+- For operators, the server sets the time of a diesel entry or breakdown, and the repair cost starts at 0.
+  Others may send an earlier time, never a future one.
+- A machine cannot be set to available or busy while it has an open repair or its service is due.
+- Small tools take no diesel.
 - A tool's deposit pays for rent, late days and damage. In the plan's example that is
-  Rs 600 + 900 + 500 = 2,000, so the Rs 1,000 deposit is kept and Rs 1,000 goes on a bill.
+  Rs 600 + 900 + 500 = 2,000, so the Rs 1,000 deposit is kept and Rs 1,000 goes on a bill
+  as 1 lot, with the rent, late fee, damage and deposit in the description.
 
 ## To confirm with the team
 
-- Every day that has started after the due time counts as a full late day. Staff can send another number.
+- Every day that has started after the due time counts as a full late day. Staff can send another
+  number, but not 0: late fees cannot be waived completely. Should they be?
 - A damaged tool stays "in repair" until staff mark it as available.

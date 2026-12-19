@@ -10,8 +10,9 @@ from queries import bookings as bookings_q
 from queries import jobs as jobs_q
 from queries import repairs as repairs_q
 from rules.job_execution import create_job_execution, end_job, pause_job, resume_job, start_job
-from services.notifications import trigger_straw_reaper_suggestion
+from services.notifications import create_notification, trigger_straw_reaper_suggestion
 from services.repairs import refresh_availability
+from services.scheduling import is_machine_eligible
 
 BILLING_MODES = {"hour": "hourly", "acre": "acreage"}
 HARVESTER = "Combine Harvester"
@@ -71,6 +72,12 @@ def load_running_job(conn, user, booking_id):
     return booking, log, job
 
 
+def can_start(conn, machine):
+    open_work = repairs_q.count_open_work(conn, machine["id"])
+    in_repair = open_work["breakdowns"] or open_work["services"]
+    return machine["status"] == "available" and is_machine_eligible(machine) and not in_repair
+
+
 def seconds(duration):
     return Decimal(str(duration.total_seconds()))
 
@@ -82,7 +89,7 @@ def start_operator_job(conn, user, booking_id, meter):
         if booking["status"] != "booked":
             raise Conflict("Only a booked job can be started")
         machines = bookings_q.lock_machines_for_update(conn, used_machines(booking))
-        if any(machine["status"] != "available" for machine in machines):
+        if not all(can_start(conn, machine) for machine in machines):
             raise Conflict("The assigned machine is not available")
 
         job = start_job(new_execution(booking), user["id"], started_at, meter)
@@ -100,14 +107,22 @@ def start_operator_job(conn, user, booking_id, meter):
 def pause_operator_job(conn, user, booking_id, meter, reason):
     paused_at = datetime.now(IST)
     with conn.transaction():
-        _, log, job = load_running_job(conn, user, booking_id)
+        booking, log, job = load_running_job(conn, user, booking_id)
         meter = job.last_meter_reading if meter is None else meter
         with rule_errors_as(Conflict):
             job = pause_job(job, user["id"], paused_at, meter, reason)
         jobs_q.pause_job_log(conn, log["id"], paused_at, reason, job.last_meter_reading)
+        machine_ids = used_machines(booking)
+        already_reported = any(
+            repairs_q.count_open_work(conn, machine_id)["breakdowns"] for machine_id in machine_ids
+        )
         details = {"state": "paused", "reason": reason}
         log_action(conn, user, "jobs", booking_id, "update", details)
-    return {"job_id": booking_id, "status": "paused", "paused_at": paused_at, "reason": reason}
+    return {
+        "job_id": booking_id, "status": "paused", "paused_at": paused_at, "reason": reason,
+        "needs_breakdown_report": reason == "breakdown" and not already_reported,
+        "machine_ids": machine_ids,
+    }
 
 
 def resume_operator_job(conn, user, booking_id):
@@ -162,10 +177,16 @@ def complete_operator_job(conn, user, booking_id, data):
         messages = []
         if farmer:
             text = f"काम पूरा हुआ। आपका बिल ₹{bill['amount']:,.2f} है।"
-            messages.append((farmer["phone"], text, farmer["id"]))
+            text_en = f"Job done. Your bill is ₹{bill['amount']:,.2f}."
+            messages.append(create_notification(
+                conn, farmer["id"], farmer["phone"], "bill", text, text_en, booking_id
+            ))
             if booking["machine_type"] == HARVESTER:
                 messages.append(trigger_straw_reaper_suggestion(conn, booking_id))
-        details = {"state": "done", "bill_id": bill["id"], "billable_hours": job.billable_hours}
+        details = {
+            "state": "done", "bill_id": bill["id"], "engine_hours": job.engine_hours,
+            "stuck_seconds": seconds(job.accumulated_stuck), "billable_hours": job.billable_hours,
+        }
         log_action(conn, user, "jobs", booking_id, "update", details)
     return {
         "job_id": booking_id, "status": "done", "ended_at": ended_at,

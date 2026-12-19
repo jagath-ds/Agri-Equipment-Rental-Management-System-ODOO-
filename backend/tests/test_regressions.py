@@ -1,0 +1,373 @@
+from datetime import datetime, timedelta
+
+import pytest
+
+from config import IST
+from services.sms import receive_sms
+from tests.conftest import ADMIN, DAY, FARMER, OPERATOR, OTHER, OWNER, STAFF
+from tests.test_operations import end, start, todays_job
+
+NEXT_DAY = DAY + timedelta(days=1)
+NEHA = "9826000005"
+TRACTOR = "Tractor + Rotavator"
+
+
+def history(demo, module, record_id):
+    return demo.rows(
+        "SELECT * FROM audit_logs WHERE module = %s AND record_id = %s ORDER BY id", module, record_id
+    )
+
+
+def inbox(demo, phone, kind):
+    return demo.rows(
+        "SELECT * FROM notifications WHERE user_id = %s AND type = %s ORDER BY id",
+        demo.people[phone], kind,
+    )
+
+
+def change_machine(demo, phone, code, **values):
+    return demo.call(phone, "PATCH", f"/machines/{demo.machines[code]}", values)
+
+
+def open_callback(demo, phone="9999900001"):
+    return demo.call(STAFF, "POST", "/callbacks", {"phone": phone}).json()["id"]
+
+
+def todays_booking(demo):
+    job = todays_job(demo)
+    return {"id": job["booking_id"], "operator_id": job["operator_id"]}
+
+
+def rain_alert(demo, day=DAY):
+    village = demo.rows("SELECT id FROM villages WHERE name = 'Depalpur'")[0]["id"]
+    body = {"village_ids": [village], "date": str(day)}
+    return demo.call(STAFF, "POST", "/alerts/rain", body).json()["notified_count"]
+
+
+def respond(demo, phone, notification_id, answer):
+    path = f"/notifications/{notification_id}/respond"
+    return demo.call(phone, "PATCH", path, {"response": answer})
+
+
+def test_a_farmer_cannot_close_a_callback(demo):
+    callback = open_callback(demo)
+    assert demo.book(FARMER, TRACTOR, callback_id=callback).status_code == 403
+    assert demo.rows("SELECT status FROM callbacks")[0]["status"] == "open"
+    assert demo.rows("SELECT id FROM bookings WHERE start_at > %s", DAY) == []
+
+
+def test_booking_from_a_callback_is_checked_and_logged(demo):
+    assert demo.book(STAFF, TRACTOR, farmer=FARMER, callback_id=99999).status_code == 404
+    callback = open_callback(demo)
+    booking = demo.book(STAFF, TRACTOR, farmer=FARMER, callback_id=callback).json()
+    saved = demo.rows("SELECT * FROM callbacks WHERE id = %s", callback)[0]
+    assert (saved["status"], saved["booking_id"], saved["farmer_id"]) == (
+        "done", booking["id"], demo.people[FARMER])
+    assert history(demo, "callbacks", callback)[-1]["details"]["booking_id"] == booking["id"]
+    again = demo.book(STAFF, TRACTOR, hour=12, farmer=FARMER, callback_id=callback)
+    assert again.status_code == 409
+
+
+def test_staff_limited_to_their_own_callbacks_cannot_use_another(demo):
+    callback = demo.call(ADMIN, "POST", "/callbacks", {"phone": "9999900001"}).json()["id"]
+    demo.conn.execute(
+        "UPDATE permissions SET scope = 'own' WHERE module = 'callbacks' "
+        "AND role_id = (SELECT id FROM roles WHERE name = 'staff')"
+    )
+    assert demo.book(STAFF, TRACTOR, farmer=FARMER, callback_id=callback).status_code == 404
+
+
+@pytest.mark.parametrize("code", ["TR-07", "CH-01"])
+@pytest.mark.parametrize("status", ["available", "busy"])
+@pytest.mark.parametrize("phone", [STAFF, ADMIN])
+def test_a_broken_or_overdue_machine_cannot_be_freed_by_hand(demo, code, status, phone):
+    assert change_machine(demo, phone, code, status=status).status_code == 409
+    assert demo.machine(code)["status"] == "in_repair"
+
+
+def test_a_machine_in_a_job_cannot_be_marked_available(demo):
+    start(demo, todays_booking(demo))
+    assert change_machine(demo, STAFF, "TR-01", status="available").status_code == 409
+
+
+def test_staff_can_clear_a_damaged_tool(demo):
+    rental = demo.call(STAFF, "GET", "/tools").json()["rentals"][0]["rental_id"]
+    body = {"condition_in": "Cracked", "damage_fee": 100}
+    demo.call(STAFF, "POST", f"/tools/rentals/{rental}/checkin", body)
+    assert demo.machine("SP-05")["status"] == "in_repair"
+    assert change_machine(demo, STAFF, "SP-05", status="available").json()["status"] == "available"
+
+
+def test_service_hours_need_a_service_schedule(demo):
+    tool = {"type_id": demo.types["Sprayer"], "code": "SP-99", "service_due_at_hours": 50}
+    assert demo.call(ADMIN, "POST", "/machines", tool).status_code == 400
+    assert change_machine(demo, ADMIN, "SP-01", service_due_at_hours=50).status_code == 400
+    assert change_machine(demo, ADMIN, "TR-02", service_due_at_hours=None).status_code == 400
+
+    as_tool = change_machine(demo, ADMIN, "TR-05", type_id=demo.types["Sprayer"]).json()
+    assert as_tool["service_due_at_hours"] is None
+    as_tractor = change_machine(demo, ADMIN, "SP-01", type_id=demo.types[TRACTOR]).json()
+    assert as_tractor["service_due_at_hours"] == 250
+
+    path = f"/machine-types/{demo.types['Sprayer']}"
+    assert demo.call(ADMIN, "PATCH", path, {"service_interval_hours": 100}).status_code == 409
+    path = f"/machine-types/{demo.types[TRACTOR]}"
+    assert demo.call(ADMIN, "PATCH", path, {"service_interval_hours": 300}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE machines SET service_due_at_hours = engine_hours WHERE code = 'TR-01'",
+        "INSERT INTO repairs (machine_id, type, issue, reported_by) "
+        "SELECT id, 'breakdown', 'Leak', 3 FROM machines WHERE code = 'TR-01'",
+        "INSERT INTO repairs (machine_id, type, issue, reported_by) "
+        "SELECT id, 'service', 'Oil', 3 FROM machines WHERE code = 'TR-01'",
+    ],
+)
+def test_a_job_cannot_start_on_an_unfit_machine(demo, change):
+    demo.conn.execute(change)
+    assert demo.machine("TR-01")["status"] == "available"
+    path = f"/jobs/{todays_booking(demo)['id']}/start"
+    assert demo.call(OPERATOR, "POST", path, {"meter_reading": 10}).status_code == 409
+
+
+@pytest.mark.parametrize("kind", ["confirm", "straw_reaper", "reminder", "bill", "breakdown"])
+@pytest.mark.parametrize("answer", ["cancel", "reschedule", "keep"])
+def test_only_alerts_can_be_answered(demo, kind, answer):
+    booking = demo.book(FARMER, TRACTOR).json()
+    message = inbox(demo, FARMER, "confirm")[0]["id"]
+    demo.conn.execute("UPDATE notifications SET type = %s WHERE id = %s", [kind, message])
+    assert respond(demo, FARMER, message, answer).status_code == 400
+    saved = demo.rows("SELECT status FROM bookings WHERE id = %s", booking["id"])[0]
+    assert saved["status"] == "booked"
+    assert demo.rows("SELECT id FROM callbacks") == []
+
+
+def test_reschedule_in_the_app_makes_one_logged_callback(demo):
+    booking = demo.book(FARMER, TRACTOR).json()
+    rain_alert(demo)
+    alert = inbox(demo, FARMER, "rain")[0]["id"]
+    for answer in ("reschedule", "keep", "reschedule"):
+        assert respond(demo, FARMER, alert, answer).status_code == 200
+    callbacks = demo.rows("SELECT * FROM callbacks")
+    assert len(callbacks) == 1
+    assert (callbacks[0]["phone"], callbacks[0]["farmer_id"], callbacks[0]["status"]) == (
+        FARMER, demo.people[FARMER], "open")
+    assert callbacks[0]["note"] == f"Wants a new date for booking #{booking['id']}"
+    assert len(history(demo, "callbacks", callbacks[0]["id"])) == 1
+
+    assert respond(demo, FARMER, alert, "cancel").status_code == 200
+    assert respond(demo, FARMER, alert, "keep").status_code == 400
+
+
+def test_the_bill_above_the_deposit_adds_up(demo):
+    rental = demo.call(STAFF, "GET", "/tools").json()["rentals"][0]["rental_id"]
+    body = {"condition_in": "Cracked", "damage_fee": 500}
+    bill = demo.call(STAFF, "POST", f"/tools/rentals/{rental}/checkin", body).json()["bill"]
+    assert bill["qty"] * bill["rate"] - bill["discount"] == bill["amount"] == 1000
+    assert bill["unit"] == "lot"
+    assert bill["description"] == (
+        "Sprayer (SP-05): rent ₹600.00 + late fee ₹900.00 + damage ₹500.00 - deposit ₹1,000.00")
+
+
+@pytest.mark.parametrize(
+    "start_at, end_at",
+    [
+        ("2020-01-01T08:00:00", "2020-01-01T10:00:00"),
+        (f"{DAY}T05:30:00", f"{DAY}T07:30:00"),
+        (f"{DAY}T19:00:00", f"{DAY}T21:00:00"),
+        (f"{DAY}T08:00:00", f"{NEXT_DAY}T10:00:00"),
+        (f"{DAY}T22:00:00+00:00", f"{DAY}T23:00:00+00:00"),
+    ],
+)
+def test_bookings_must_be_in_the_future_and_in_working_hours(demo, start_at, end_at):
+    times = {"start_at": start_at, "end_at": end_at}
+    assert demo.book(FARMER, TRACTOR, **times).status_code == 400
+    booking = demo.book(FARMER, TRACTOR).json()
+    path = f"/bookings/{booking['id']}/reschedule"
+    assert demo.call(FARMER, "PATCH", path, times).status_code == 400
+
+
+def test_the_whole_working_day_can_be_booked(demo):
+    times = {"start_at": f"{DAY}T06:00:00", "end_at": f"{DAY}T20:00:00"}
+    assert demo.book(FARMER, TRACTOR, **times).status_code == 201
+
+
+def test_a_pause_longer_than_the_meter_does_not_block_the_job(demo):
+    booking = demo.book(FARMER, TRACTOR).json()
+    operator = start(demo, booking, meter=100)
+    demo.call(operator, "POST", f"/jobs/{booking['id']}/pause", {"reason": "stuck"})
+    demo.conn.execute(
+        "UPDATE job_logs SET started_at = started_at - INTERVAL '3 hours', "
+        "last_event_at = last_event_at - INTERVAL '2 hours', "
+        "paused_at = paused_at - INTERVAL '2 hours' WHERE booking_id = %s", [booking["id"]],
+    )
+    done = end(demo, operator, booking["id"], 101, 3)
+    assert done.status_code == 200
+    result = done.json()
+    assert (result["engine_hours"], result["billable_hours"], result["stuck_minutes"]) == (1, 0, 120)
+    assert (result["bill"]["amount"], result["bill"]["status"]) == (0, "paid")
+
+
+def test_an_acre_job_needs_more_than_zero_acres(demo):
+    booking = todays_booking(demo)
+    start(demo, booking)
+    assert end(demo, OPERATOR, booking["id"], 102, 0).status_code == 422
+    assert demo.rows("SELECT id FROM bills WHERE booking_id = %s", booking["id"]) == []
+    assert end(demo, OPERATOR, booking["id"], 102, 1).status_code == 200
+
+
+def test_a_free_job_is_already_paid(demo):
+    demo.conn.execute("UPDATE users SET group_discount_pct = 100 WHERE phone = %s", [FARMER])
+    booking = demo.book(FARMER, "Combine Harvester").json()
+    operator = start(demo, booking)
+    bill = end(demo, operator, booking["id"], 102, 3).json()["bill"]
+    assert (bill["amount"], bill["status"]) == (0, "paid")
+
+
+def test_the_farmer_sees_the_bill_in_the_app(demo):
+    booking = todays_booking(demo)
+    start(demo, booking)
+    end(demo, OPERATOR, booking["id"], 102, 3)
+    messages = inbox(demo, FARMER, "bill")
+    assert len(messages) == 1
+    assert "2,700.00" in messages[0]["text_en"]
+
+
+def test_a_breakdown_tells_the_office_and_the_running_farmer_in_the_app(demo):
+    running = todays_booking(demo)
+    later = demo.book(OTHER, TRACTOR).json()
+    demo.conn.execute(
+        "INSERT INTO bookings (farmer_id, field_id, machine_type_id, machine_id, start_at, end_at, "
+        "rate, job_code, queue_no, created_by) SELECT farmer_id, field_id, machine_type_id, "
+        "machine_id, now() - INTERVAL '2 days', now() - INTERVAL '47 hours', rate, '1111', 1, "
+        "created_by FROM bookings WHERE id = %s", [later["id"]],
+    )
+    start(demo, running)
+    demo.conn.execute("UPDATE users SET is_active = FALSE WHERE phone = %s", [NEHA])
+    sent = len(demo.outgoing_sms())
+    report = {"machine_id": demo.machines["TR-01"], "type": "breakdown", "issue": "Oil leak"}
+    repair = demo.call(OPERATOR, "POST", "/repairs", report).json()
+
+    assert repair["notified_count"] == 1
+    assert [row["booking_id"] for row in inbox(demo, OTHER, "repair")] == [later["id"]]
+    for phone in (STAFF, OWNER):
+        assert [row["text_en"] for row in inbox(demo, phone, "breakdown")] == [
+            "Machine TR-01 broke down: Oil leak"]
+    assert inbox(demo, NEHA, "breakdown") == []
+    assert [row["booking_id"] for row in inbox(demo, FARMER, "breakdown")] == [running["id"]]
+    assert inbox(demo, FARMER, "repair") == []
+    assert [sms["phone"] for sms in demo.outgoing_sms()[sent:]] == [OTHER]
+
+
+def test_a_breakdown_pause_asks_for_a_report(demo):
+    booking = todays_booking(demo)
+    path = f"/jobs/{booking['id']}"
+    start(demo, booking)
+    stuck = demo.call(OPERATOR, "POST", f"{path}/pause", {"reason": "stuck"}).json()
+    assert stuck["needs_breakdown_report"] is False
+    demo.call(OPERATOR, "POST", f"{path}/resume")
+
+    paused = demo.call(OPERATOR, "POST", f"{path}/pause", {"reason": "breakdown"}).json()
+    assert paused["needs_breakdown_report"] is True
+    assert paused["machine_ids"] == [demo.machines["SD-02"], demo.machines["TR-01"]]
+    assert demo.machine("TR-01")["status"] == "busy"
+
+    demo.call(OPERATOR, "POST", f"{path}/resume")
+    report = {"machine_id": demo.machines["TR-01"], "type": "breakdown", "issue": "Leak"}
+    demo.call(OPERATOR, "POST", "/repairs", report)
+    paused = demo.call(OPERATOR, "POST", f"{path}/pause", {"reason": "breakdown"}).json()
+    assert paused["needs_breakdown_report"] is False
+
+
+def test_rain_alerts_are_not_repeated_and_skip_running_jobs(demo):
+    booking = demo.book(FARMER, TRACTOR).json()
+    assert [rain_alert(demo), rain_alert(demo)] == [1, 0]
+    assert len(inbox(demo, FARMER, "rain")) == 1
+
+    demo.conn.execute("UPDATE notifications SET created_at = now() - INTERVAL '2 days'")
+    assert rain_alert(demo) == 1
+    status = demo.call(STAFF, "GET", f"/alerts/rain/status?date={DAY}").json()
+    assert [row["booking_id"] for row in status["pending"]] == [booking["id"]]
+
+    times = {"start_at": f"{NEXT_DAY}T08:00:00", "end_at": f"{NEXT_DAY}T10:00:00"}
+    demo.call(STAFF, "PATCH", f"/bookings/{booking['id']}/reschedule", times)
+    assert rain_alert(demo, NEXT_DAY) == 1
+
+    start(demo, booking)
+    demo.conn.execute("DELETE FROM notifications")
+    assert rain_alert(demo, NEXT_DAY) == 0
+
+
+def test_a_new_day_gives_a_new_queue_number(demo):
+    first = demo.book(FARMER, TRACTOR).json()
+    second = demo.book(OTHER, TRACTOR).json()
+    assert (first["queue_no"], second["queue_no"]) == (1, 2)
+    path = f"/bookings/{second['id']}/reschedule"
+
+    same_day = {"start_at": f"{DAY}T14:00:00", "end_at": f"{DAY}T16:00:00"}
+    assert demo.call(STAFF, "PATCH", path, same_day).json()["queue_no"] == 2
+    next_day = {"start_at": f"{NEXT_DAY}T14:00:00", "end_at": f"{NEXT_DAY}T16:00:00"}
+    assert demo.call(STAFF, "PATCH", path, next_day).json()["queue_no"] == 1
+    assert demo.call(STAFF, "PATCH", path, same_day).json()["queue_no"] == 2
+    assert all(len(sms["text"]) < 70 for sms in demo.outgoing_sms())
+
+
+def test_the_next_free_slot_is_long_enough(demo):
+    half_past = {"end_at": f"{DAY}T10:30:00"}
+    assert demo.book(FARMER, "Combine Harvester", **half_past).status_code == 201
+    refused = demo.book(OTHER, "Combine Harvester", **half_past).json()["next_free_slot"]
+    length = datetime.fromisoformat(refused["end_at"]) - datetime.fromisoformat(refused["start_at"])
+    assert length >= timedelta(hours=2, minutes=30)
+
+
+def test_operators_cannot_choose_times_or_repair_cost(demo):
+    past, machine = "2020-01-01T08:00:00", demo.machines["TR-01"]
+    diesel = {"machine_id": machine, "litres": 5, "cost": 460, "recorded_at": past}
+    report = {"machine_id": machine, "type": "breakdown", "issue": "Leak", "reported_at": past,
+              "cost": 900}
+    today = str(datetime.now(IST).date())
+    assert demo.call(OPERATOR, "POST", "/diesel", diesel).json()["created_at"].startswith(today)
+    repair = demo.call(OPERATOR, "POST", "/repairs", report).json()
+    assert repair["created_at"].startswith(today)
+    assert repair["cost"] == 0
+    assert demo.call(STAFF, "POST", "/diesel", diesel).json()["created_at"].startswith("2020-01-01")
+
+
+@pytest.mark.parametrize(
+    "path, body",
+    [
+        ("/diesel", {"machine_id": 1, "litres": 5, "cost": 460, "recorded_at": "2999-01-01T08:00:00"}),
+        ("/repairs", {"machine_id": 1, "type": "breakdown", "issue": "Leak",
+                      "reported_at": "2999-01-01T08:00:00+05:30"}),
+        ("/repairs/2/done", {"completed_at": "2999-01-01T08:00:00"}),
+    ],
+)
+def test_nothing_can_be_recorded_in_the_future(demo, path, body):
+    assert demo.call(STAFF, "POST", path, body).status_code == 422
+
+
+def test_tools_take_no_diesel(demo):
+    entry = {"machine_id": demo.machines["SP-01"], "litres": 5, "cost": 460}
+    assert demo.call(STAFF, "POST", "/diesel", entry).status_code == 400
+
+
+def test_only_farmers_get_fields_bookings_and_callback_links(demo):
+    village = demo.rows("SELECT id FROM villages LIMIT 1")[0]["id"]
+    field = {"farmer_id": demo.people[OPERATOR], "village_id": village, "name": "New", "size": 1}
+    assert demo.call(STAFF, "POST", "/fields", field).status_code == 409
+    assert demo.call(STAFF, "POST", "/callbacks", {"phone": OPERATOR}).json()["farmer_id"] is None
+
+    demo.conn.execute("UPDATE users SET role_id = (SELECT id FROM roles WHERE name = 'operator') "
+                      "WHERE phone = %s", [FARMER])
+    assert demo.book(STAFF, TRACTOR, farmer=FARMER).status_code == 404
+
+
+def test_sms_new_twice_makes_one_callback(demo):
+    demo.book(FARMER, TRACTOR)
+    for number in range(2):
+        rain_alert(demo)
+        receive_sms(f"new-{number}", FARMER, "NEW")
+        demo.conn.execute("UPDATE notifications SET created_at = now() - INTERVAL '2 days'")
+    assert len(demo.rows("SELECT id FROM callbacks")) == 1

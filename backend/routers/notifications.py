@@ -1,12 +1,13 @@
 from datetime import date, datetime, time, timedelta
 
 import psycopg
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 
 from config import IST
 from core.audit import log_action
-from core.rbac import Access, allow, allow_all, apply_scope, require_access
+from core.rbac import Access, allow, allow_all, apply_scope
 from database import get_db
+from queries import bookings as bookings_q
 from queries import notifications as notifications_q
 from schemas.notification import (
     NotificationOut,
@@ -15,8 +16,8 @@ from schemas.notification import (
     RainAlertResponse,
     RainAlertStatusResponse,
 )
-from services.bookings import cancel_booking
-from services.sms import send_all, send_sms
+from services import notifications as notifications_service
+from services.sms import send_all
 
 router = APIRouter(prefix="/api", tags=["notifications"])
 
@@ -38,29 +39,11 @@ def respond_to_notification(
     access: Access = Depends(allow("notifications", "update")),
     conn: psycopg.Connection = Depends(get_db),
 ):
-    with conn.transaction():
-        notif = notifications_q.respond_notification(
-            conn,
-            notification_id=notification_id,
-            user_id=access.user["id"],
-            response=payload.response,
-        )
-        if not notif:
-            raise HTTPException(status_code=404, detail="Notification not found")
-
-        log_action(
-            conn,
-            user=access.user,
-            module="notifications",
-            record_id=notif["id"],
-            action="update",
-            details={"response": payload.response},
-        )
-        if payload.response == "cancel" and notif["booking_id"]:
-            booking_access = require_access(conn, access.user, "bookings", "update")
-            booking, text = cancel_booking(conn, booking_access, notif["booking_id"])
-            background.add_task(send_sms, booking["farmer_phone"], text, booking["farmer_id"])
-    return notif
+    saved, messages = notifications_service.respond_to_alert(
+        conn, access.user, notification_id, payload.response
+    )
+    background.add_task(send_all, messages)
+    return saved
 
 
 @router.post("/alerts/rain", response_model=RainAlertResponse)
@@ -72,11 +55,13 @@ def send_rain_alert(
 ):
     day_start = datetime.combine(payload.date, time.min, tzinfo=IST)
     day_end = day_start + timedelta(days=1)
+    today = datetime.combine(datetime.now(IST).date(), time.min, tzinfo=IST)
     text_hi = f"बारिश की चेतावनी ({payload.date.strftime('%d-%m')}): जवाब दें KEEP / NEW / CANCEL"
 
     with conn.transaction():
+        bookings_q.lock_day(conn, payload.date)
         rows = notifications_q.get_bookings_for_rain_alert(
-            conn, payload.village_ids, day_start, day_end
+            conn, payload.village_ids, day_start, day_end, today, text_hi
         )
         for row in rows:
             text_en = (

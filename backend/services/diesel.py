@@ -1,11 +1,10 @@
-from datetime import datetime
-
-from config import IST
 from core.audit import log_action
-from core.errors import Conflict, InvalidInput, NotFound, rule_errors_as
+from core.errors import BadRequest, Conflict, InvalidInput, NotFound, rule_errors_as
 from queries import bookings as bookings_q
 from queries import diesel as diesel_q
+from queries import master_data as master_data_q
 from rules.diesel import record_diesel
+from services.entry_times import choose_entry_time
 from services.jobs import used_machines
 
 
@@ -14,11 +13,14 @@ def list_diesel_entries(conn, operator_id):
 
 
 def create_diesel_entry(conn, user, operator_id, data):
-    recorded_at = data.recorded_at or datetime.now(IST)
+    recorded_at = choose_entry_time(data.recorded_at, operator_id is not None)
     with rule_errors_as(InvalidInput):
         entry = record_diesel(
             data.machine_id, data.litres, data.cost, recorded_at, data.booking_id
         )
+    machine = master_data_q.find_machine(conn, data.machine_id)
+    if machine and machine["is_tool"]:
+        raise BadRequest("Small tools do not use diesel")
     if data.booking_id is not None:
         booking = bookings_q.get_booking_detail(conn, data.booking_id)
         if booking is None or operator_id not in (None, booking["operator_id"]):

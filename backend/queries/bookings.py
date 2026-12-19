@@ -34,9 +34,10 @@ def get_field_by_id(conn: psycopg.Connection, field_id: int) -> dict | None:
 
 def get_active_farmer(conn: psycopg.Connection, farmer_id: int) -> dict | None:
     sql = """
-        SELECT id, name, phone, group_discount_pct
+        SELECT users.id, users.name, users.phone, users.group_discount_pct
         FROM users
-        WHERE id = %s AND is_active = TRUE
+        JOIN roles ON roles.id = users.role_id
+        WHERE users.id = %s AND users.is_active AND roles.name = 'farmer'
     """
     with conn.cursor() as cur:
         cur.execute(sql, (farmer_id,))
@@ -251,16 +252,6 @@ def insert_booking(
     return get_booking_detail(conn, new_id)
 
 
-def close_callback_with_booking(conn: psycopg.Connection, callback_id: int, booking_id: int) -> None:
-    sql = """
-        UPDATE callbacks
-        SET status = 'done', booking_id = %s
-        WHERE id = %s AND status = 'open'
-    """
-    with conn.cursor() as cur:
-        cur.execute(sql, (booking_id, callback_id))
-
-
 def get_booking_detail(
     conn: psycopg.Connection, booking_id: int, condition: str = "TRUE", values: list | tuple = ()
 ) -> dict | None:
@@ -306,14 +297,18 @@ def update_booking_schedule(
     operator_id: int,
     start_at: datetime,
     end_at: datetime,
+    queue_no: int,
 ) -> dict:
     sql = """
         UPDATE bookings
-        SET machine_id = %s, tractor_id = %s, operator_id = %s, start_at = %s, end_at = %s
+        SET machine_id = %s, tractor_id = %s, operator_id = %s, start_at = %s, end_at = %s,
+            queue_no = %s
         WHERE id = %s
     """
     with conn.cursor() as cur:
-        cur.execute(sql, (machine_id, tractor_id, operator_id, start_at, end_at, booking_id))
+        cur.execute(
+            sql, (machine_id, tractor_id, operator_id, start_at, end_at, queue_no, booking_id)
+        )
     return get_booking_detail(conn, booking_id)
 
 

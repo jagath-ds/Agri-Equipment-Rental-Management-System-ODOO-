@@ -10,8 +10,9 @@ from psycopg import sql
 import seed
 from config import IST
 from core.errors import AppError
-from core.rbac import Access
+from core.rbac import Access, find_access
 from database import CONNECTION_OPTIONS
+from queries.common import insert_row
 from schemas.booking import BookingCreate
 from schemas.job import JobEnd
 from schemas.payment import PaymentCreate
@@ -141,3 +142,50 @@ def test_one_harvester_goes_to_one_farmer_and_tractors_to_everyone(connect):
     results = together(connect, *[book(field, "Tractor + Rotavator") for field in fields])
     assert len({booking["machine_id"] for booking in results}) == 5
     assert len({booking["queue_no"] for booking in results}) == 5
+
+
+def booking_request(connect, farmer_id, day, machine="Tractor + Rotavator", **extra):
+    field = one(connect, "SELECT id FROM fields WHERE farmer_id = %s LIMIT 1", farmer_id)
+    machine_type = one(connect, "SELECT id FROM machine_types WHERE name = %s", machine)
+    start_at = datetime.combine(day, time(8), IST)
+    return BookingCreate(
+        farmer_id=farmer_id, field_id=field["id"], machine_type_id=machine_type["id"],
+        start_at=start_at, end_at=start_at + timedelta(hours=2), **extra,
+    )
+
+
+def test_two_bookings_can_swap_days(connect):
+    days = [DAY, DAY + timedelta(days=1)]
+    farmers = [Access({"id": farmer_id, "role": "farmer"}, "own") for farmer_id in (15, 16)]
+    made = [
+        bookings.create_booking(
+            connect(), access, booking_request(connect, access.user["id"], day)
+        )[0]
+        for access, day in zip(farmers, days)
+    ]
+
+    def move(access, booking, day):
+        start_at = datetime.combine(day, time(14), IST)
+        return lambda conn: bookings.reschedule_booking(
+            conn, access, booking["id"], start_at, start_at + timedelta(hours=2)
+        )[0]
+
+    results = together(
+        connect, move(farmers[0], made[0], days[1]), move(farmers[1], made[1], days[0])
+    )
+    assert [booking["start_at"].date() for booking in results] == days[::-1]
+
+
+def test_one_callback_makes_one_booking(connect):
+    staff = connect().execute(
+        "SELECT users.id, role_id, roles.name AS role FROM users "
+        "JOIN roles ON roles.id = role_id WHERE users.id = 3"
+    ).fetchone()
+    access = find_access(connect(), staff, "bookings", "create")
+    callback = insert_row(connect(), "callbacks", {"phone": "9999900001"})
+    book = lambda farmer_id: lambda conn: bookings.create_booking(
+        conn, access, booking_request(connect, farmer_id, DAY, callback_id=callback)
+    )[0]
+    results = together(connect, book(15), book(16))
+    assert results.count("Conflict") == 1
+    assert one(connect, "SELECT COUNT(*) AS total FROM bookings WHERE start_at > now() + INTERVAL '1 day'")["total"] == 1

@@ -6,8 +6,9 @@ from core.audit import log_action
 from core.rbac import find_access
 from queries import master_data as master_data_q
 from queries import sms as sms_q
-from queries.common import insert_row, update_row
+from queries.common import update_row
 from services.bookings import book_first_free_slot, cancel_booking
+from services.callbacks import add_callback, ask_for_new_date
 
 MACHINE_CODES = {
     "ROTA": "Tractor + Rotavator",
@@ -43,15 +44,6 @@ def find_next_date(text, today):
         if wanted >= today:
             return wanted
     return None
-
-
-def add_callback(conn, farmer, phone, note):
-    farmer_id = farmer["id"] if farmer else None
-    callback_id = insert_row(
-        conn, "callbacks", {"phone": phone, "farmer_id": farmer_id, "note": note}
-    )
-    if farmer:
-        log_action(conn, farmer, "callbacks", callback_id, "create", {"note": note})
 
 
 def save_response(conn, farmer, alert, response):
@@ -94,8 +86,7 @@ def new_date(conn, access, phone, words):
     if alert is None:
         return None
     save_response(conn, access.user, alert, "reschedule")
-    note = f"Wants a new date for booking #{alert['booking_id']}"
-    add_callback(conn, access.user, phone, note)
+    ask_for_new_date(conn, access.user, alert["booking_id"])
     return REPLIES["new_date"]
 
 

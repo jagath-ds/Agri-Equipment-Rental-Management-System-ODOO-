@@ -1,7 +1,5 @@
 from dataclasses import replace
-from datetime import datetime
 
-from config import IST
 from core.audit import log_action
 from core.errors import Conflict, InvalidInput, NotFound, rule_errors_as
 from queries import repairs as repairs_q
@@ -14,6 +12,7 @@ from rules.machine_maintenance import (
     report_breakdown,
     start_service,
 )
+from services.entry_times import choose_entry_time
 from services.notifications import trigger_repair_alerts
 
 
@@ -55,7 +54,8 @@ def find_related_booking(affected, operator_id, booking_id):
 
 
 def report_machine_breakdown(conn, user, operator_id, data):
-    reported_at = data.reported_at or datetime.now(IST)
+    reported_at = choose_entry_time(data.reported_at, operator_id is not None)
+    cost = data.cost if operator_id is None else 0
     with conn.transaction():
         affected = repairs_q.lock_affected_bookings(conn, data.machine_id)
         booking_id = find_related_booking(affected, operator_id, data.booking_id)
@@ -68,11 +68,11 @@ def report_machine_breakdown(conn, user, operator_id, data):
             )
 
         repair_id = repairs_q.insert_repair(
-            conn, data.machine_id, booking_id, "breakdown", data.issue.strip(), data.cost,
+            conn, data.machine_id, booking_id, "breakdown", data.issue.strip(), cost,
             user["id"], reported_at,
         )
         repairs_q.set_machine_status(conn, data.machine_id, "in_repair")
-        messages = trigger_repair_alerts(conn, data.machine_id)
+        messages = trigger_repair_alerts(conn, machine, data.issue.strip())
         details = {"machine_id": data.machine_id, "type": "breakdown", "issue": data.issue}
         log_action(conn, user, "repairs", repair_id, "create", details)
         repair = repairs_q.find_repair(conn, repair_id)
@@ -80,7 +80,7 @@ def report_machine_breakdown(conn, user, operator_id, data):
 
 
 def start_machine_service(conn, user, data):
-    started_at = data.reported_at or datetime.now(IST)
+    started_at = choose_entry_time(data.reported_at, False)
     with conn.transaction():
         machine = repairs_q.lock_machine(conn, data.machine_id)
         if machine is None:
@@ -103,7 +103,7 @@ def start_machine_service(conn, user, data):
 
 
 def complete_machine_repair(conn, user, reporter_id, repair_id, data):
-    completed_at = data.completed_at or datetime.now(IST)
+    completed_at = choose_entry_time(data.completed_at, reporter_id is not None)
     with conn.transaction():
         repair = repairs_q.find_repair(conn, repair_id, reporter_id)
         if repair is None or data.machine_id not in (None, repair["machine_id"]):

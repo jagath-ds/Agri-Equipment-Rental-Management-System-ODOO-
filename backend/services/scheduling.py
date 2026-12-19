@@ -16,7 +16,7 @@ def ensure_ist(dt: datetime) -> datetime:
     return dt.astimezone(IST)
 
 
-def _is_machine_eligible(m: dict) -> bool:
+def is_machine_eligible(m: dict) -> bool:
     if m["status"] == "in_repair":
         return False
     if m["service_due_at_hours"] is not None and m["engine_hours"] >= m["service_due_at_hours"]:
@@ -175,7 +175,7 @@ def lock_and_verify_resources(
 
     machine_ids = [machine_id] + ([tractor_id] if tractor_id else [])
     locked_machines = bookings_q.lock_machines_for_update(conn, machine_ids)
-    if len(locked_machines) != len(machine_ids) or not all(_is_machine_eligible(m) for m in locked_machines):
+    if len(locked_machines) != len(machine_ids) or not all(is_machine_eligible(m) for m in locked_machines):
         return False
 
     locked_op = bookings_q.lock_operator_for_update(conn, operator_id)

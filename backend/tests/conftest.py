@@ -9,9 +9,10 @@ import seed
 from config import IST, settings
 from core.rbac import MODULES
 from core.security import create_token, hash_password
-from database import get_db, pool
+from database import create_tables, get_db, pool
 from main import app
 from queries.common import insert_row
+from queries.seed import drop_all_tables
 
 PASSWORD = "test-pass"
 PASSWORD_HASH = hash_password(PASSWORD)
@@ -88,9 +89,18 @@ def demo(client, seeded):
         )
 
 
-@pytest.fixture
-def t(client):
+@pytest.fixture(scope="module")
+def empty_tables(client):
     with undone_connection() as conn:
+        drop_all_tables(conn)
+        create_tables(conn)
+        yield conn
+
+
+@pytest.fixture
+def t(client, empty_tables):
+    conn = empty_tables
+    with conn.transaction(force_rollback=True):
         roles = {}
         for name in ("admin", "staff", "operator", "farmer"):
             roles[name] = conn.execute(

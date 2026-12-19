@@ -1,7 +1,7 @@
 INSERT_BILL_SQL = """
     INSERT INTO bills (farmer_id, booking_id, tool_rental_id, description, qty, unit, rate,
-                       discount, amount)
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                       discount, amount, status)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
     RETURNING id
 """
 
@@ -27,6 +27,7 @@ def insert_bill(
 ):
     values = (
         farmer_id, booking_id, tool_rental_id, description, qty, unit, rate, discount, amount,
+        "unpaid" if amount else "paid",
     )
     return find_bill(conn, conn.execute(INSERT_BILL_SQL, values).fetchone()["id"])
 

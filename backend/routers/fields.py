@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from core.audit import log_action
 from core.rbac import Access, allow
 from database import get_db
+from queries import bookings as bookings_q
 from queries import fields as fields_q
 from schemas.field import FieldCreate, FieldOut
 
@@ -29,6 +30,8 @@ def create_field(
     target_farmer_id = access.user["id"] if access.scope == "own" else payload.farmer_id
 
     with conn.transaction():
+        if not bookings_q.get_active_farmer(conn, target_farmer_id):
+            raise HTTPException(status_code=409, detail="This is not an active farmer")
         village = fields_q.get_village_by_id(conn, payload.village_id)
         if not village:
             raise HTTPException(status_code=404, detail="Village not found")

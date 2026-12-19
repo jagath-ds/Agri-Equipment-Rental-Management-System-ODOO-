@@ -234,6 +234,8 @@ def end_job(
     acres = _nonnegative(actual_acres, "actual_acres")
     if job.max_actual_acres is not None and acres > job.max_actual_acres:
         raise ValueError("actual_acres cannot exceed the assigned field area")
+    if job.billing_mode == "acreage" and acres == ZERO:
+        raise ValueError("actual_acres must be greater than zero for a job billed by the acre")
     if photo_reference is not None and (not isinstance(photo_reference, str) or not photo_reference.strip()):
         raise ValueError("photo_reference must be a non-empty string when provided")
     supplied_code = _four_digit_code(confirmation_code, "confirmation_code")
@@ -243,18 +245,17 @@ def end_job(
     stuck_duration = total_stuck_duration(job, through=instant if job.state == "paused" else None)
     stuck_hours = _duration_hours(stuck_duration).quantize(Decimal("0.01"))
     engine_hours = meter - job.starting_meter
+    unbilled_hours = min(stuck_hours, engine_hours)
     if job.billing_mode == "hourly":
         bill = calculate_hourly_bill(
             job.starting_meter,
             meter,
-            stuck_hours,
+            unbilled_hours,
             job.booked_rate,
             job.group_discount_percent,
         )
-        billable_hours = engine_hours - stuck_hours
     else:
         bill = calculate_acreage_bill(acres, job.booked_rate, job.group_discount_percent)
-        billable_hours = max(engine_hours - stuck_hours, ZERO)
 
     return replace(
         job,
@@ -269,6 +270,6 @@ def end_job(
         paused_at=None,
         pause_reason=None,
         engine_hours=engine_hours,
-        billable_hours=billable_hours,
+        billable_hours=engine_hours - unbilled_hours,
         bill=bill,
     )

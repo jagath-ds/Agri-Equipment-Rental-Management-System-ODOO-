@@ -40,6 +40,11 @@ def find_machine_type_by_name(conn, name):
     return conn.execute(SELECT_MACHINE_TYPE + " WHERE name = %s", (name,)).fetchone()
 
 
+def type_has_machines(conn, type_id):
+    query = "SELECT 1 FROM machines WHERE type_id = %s LIMIT 1"
+    return conn.execute(query, (type_id,)).fetchone() is not None
+
+
 def list_machines(conn):
     return conn.execute(SELECT_MACHINE + " ORDER BY machines.code").fetchall()
 

@@ -26,11 +26,20 @@ def list_notifications(conn: psycopg.Connection, condition: str, values: list) -
         SELECT id, user_id, booking_id, type, text_hi, text_en, response, is_read, created_at
         FROM notifications
         WHERE {condition}
-        ORDER BY created_at DESC
+        ORDER BY created_at DESC, id DESC
     """
     with conn.cursor() as cur:
         cur.execute(sql, values)
         return cur.fetchall()
+
+
+def find_notification(
+    conn: psycopg.Connection, notification_id: int, user_id: int
+) -> dict | None:
+    sql = "SELECT id, type, booking_id FROM notifications WHERE id = %s AND user_id = %s"
+    with conn.cursor() as cur:
+        cur.execute(sql, (notification_id, user_id))
+        return cur.fetchone()
 
 
 def respond_notification(
@@ -55,6 +64,8 @@ def get_bookings_for_rain_alert(
     village_ids: list[int],
     day_start: datetime,
     day_end: datetime,
+    today: datetime,
+    text_hi: str,
 ) -> list[dict]:
     sql = """
         SELECT b.id AS booking_id, b.farmer_id, u.phone AS farmer_phone
@@ -64,10 +75,19 @@ def get_bookings_for_rain_alert(
         WHERE f.village_id = ANY(%s)
           AND b.start_at >= %s
           AND b.start_at < %s
-          AND b.status IN ('booked', 'in_progress')
+          AND b.status = 'booked'
+          AND NOT EXISTS (
+              SELECT 1 FROM notifications n
+              WHERE n.user_id = b.farmer_id
+                AND n.booking_id = b.id
+                AND n.type = 'rain'
+                AND n.text_hi = %s
+                AND n.created_at >= %s
+          )
+        ORDER BY b.id
     """
     with conn.cursor() as cur:
-        cur.execute(sql, (village_ids, day_start, day_end))
+        cur.execute(sql, (village_ids, day_start, day_end, text_hi, today))
         return cur.fetchall()
 
 
@@ -77,7 +97,7 @@ def get_rain_alert_status(
     day_end: datetime,
 ) -> list[dict]:
     sql = """
-        SELECT
+        SELECT DISTINCT ON (b.id)
             n.id AS notification_id,
             b.id AS booking_id,
             u.id AS farmer_id,
@@ -92,25 +112,38 @@ def get_rain_alert_status(
         WHERE n.type = 'rain'
           AND b.start_at >= %s
           AND b.start_at < %s
-        ORDER BY n.created_at DESC
+        ORDER BY b.id, n.id DESC
     """
     with conn.cursor() as cur:
         cur.execute(sql, (day_start, day_end))
         return cur.fetchall()
 
 
-def get_upcoming_bookings_for_machine(conn: psycopg.Connection, machine_id: int) -> list[dict]:
+def get_bookings_hit_by_breakdown(conn: psycopg.Connection, machine_id: int) -> list[dict]:
     sql = """
-        SELECT b.id AS booking_id, b.farmer_id, u.phone AS farmer_phone, m.code AS machine_code
+        SELECT b.id AS booking_id, b.farmer_id, b.status, u.phone AS farmer_phone
         FROM bookings b
         JOIN users u ON b.farmer_id = u.id
-        JOIN machines m ON m.id = %s
-        WHERE b.status = 'booked'
+        WHERE (b.status = 'in_progress' OR (b.status = 'booked' AND b.end_at > now()))
           AND (b.machine_id = %s OR b.tractor_id = %s)
+        ORDER BY b.id
     """
     with conn.cursor() as cur:
-        cur.execute(sql, (machine_id, machine_id, machine_id))
+        cur.execute(sql, (machine_id, machine_id))
         return cur.fetchall()
+
+
+def list_office_user_ids(conn: psycopg.Connection) -> list[int]:
+    sql = """
+        SELECT users.id
+        FROM users
+        JOIN roles ON roles.id = users.role_id
+        WHERE roles.name IN ('staff', 'owner') AND users.is_active
+        ORDER BY users.id
+    """
+    with conn.cursor() as cur:
+        cur.execute(sql)
+        return [row["id"] for row in cur.fetchall()]
 
 
 def get_booking_farmer(conn: psycopg.Connection, booking_id: int) -> dict | None:

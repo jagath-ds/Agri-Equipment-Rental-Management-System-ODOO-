@@ -16,7 +16,12 @@ def list_open_callbacks(
 
 
 def find_farmer_id_by_phone(conn: psycopg.Connection, phone: str) -> int | None:
-    sql = "SELECT id FROM users WHERE phone = %s"
+    sql = """
+        SELECT users.id
+        FROM users
+        JOIN roles ON roles.id = users.role_id
+        WHERE users.phone = %s AND users.is_active AND roles.name = 'farmer'
+    """
     with conn.cursor() as cur:
         cur.execute(sql, (phone,))
         row = cur.fetchone()
@@ -51,6 +56,39 @@ def get_callback_by_id(
     with conn.cursor() as cur:
         cur.execute(sql, (callback_id, *values))
         return cur.fetchone()
+
+
+def lock_callback(
+    conn: psycopg.Connection, callback_id: int, condition: str, values: list
+) -> dict | None:
+    sql = f"""
+        SELECT id, status
+        FROM callbacks
+        WHERE id = %s AND {condition}
+        FOR NO KEY UPDATE
+    """
+    with conn.cursor() as cur:
+        cur.execute(sql, (callback_id, *values))
+        return cur.fetchone()
+
+
+def has_open_callback(conn: psycopg.Connection, farmer_id: int, note: str) -> bool:
+    sql = "SELECT 1 FROM callbacks WHERE farmer_id = %s AND note = %s AND status = 'open'"
+    with conn.cursor() as cur:
+        cur.execute(sql, (farmer_id, note))
+        return cur.fetchone() is not None
+
+
+def close_with_booking(
+    conn: psycopg.Connection, callback_id: int, booking_id: int, farmer_id: int
+) -> None:
+    sql = """
+        UPDATE callbacks
+        SET status = 'done', booking_id = %s, farmer_id = COALESCE(farmer_id, %s)
+        WHERE id = %s
+    """
+    with conn.cursor() as cur:
+        cur.execute(sql, (booking_id, farmer_id, callback_id))
 
 
 def mark_callback_done(conn: psycopg.Connection, callback_id: int) -> dict:

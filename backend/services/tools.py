@@ -54,6 +54,16 @@ def checkout_small_tool(conn, user, data):
     return rental
 
 
+def describe_charges(row, settlement):
+    parts = [f"rent ₹{settlement['rent']:,.2f}"]
+    if settlement["late_fee"]:
+        parts.append(f"late fee ₹{settlement['late_fee']:,.2f}")
+    if settlement["damage_fee"]:
+        parts.append(f"damage ₹{settlement['damage_fee']:,.2f}")
+    paid = f"deposit ₹{settlement['deposit_applied']:,.2f}"
+    return f"{row['tool_name']} ({row['tool_code']}): {' + '.join(parts)} - {paid}"
+
+
 def check_in_small_tool(conn, user, rental_id, data):
     returned_at = datetime.now(IST)
     with conn.transaction():
@@ -103,10 +113,10 @@ def check_in_small_tool(conn, user, rental_id, data):
                 conn,
                 farmer_id=row["farmer_id"],
                 tool_rental_id=row["id"],
-                description=f"{row['tool_name']} ({row['tool_code']}): charges above the deposit",
-                qty=rental.booked_days,
-                unit="day",
-                rate=rental.rental_per_day,
+                description=describe_charges(row, settlement),
+                qty=1,
+                unit="lot",
+                rate=settlement["extra_to_khata"],
                 amount=settlement["extra_to_khata"],
             )
         if register.is_available:

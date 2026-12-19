@@ -61,7 +61,7 @@ def update_machine_type(
     type_id: int, data: MachineTypeUpdate, conn=Depends(get_db), access=Depends(can_set_up)
 ):
     values = data.model_dump(exclude_unset=True)
-    return crud.update(conn, access.user, "machine_types", type_id, values)
+    return master_data_service.update_machine_type(conn, access.user, type_id, values)
 
 
 @router.delete("/machine-types/{type_id}", status_code=204)

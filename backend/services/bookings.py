@@ -1,3 +1,4 @@
+import math
 import random
 from datetime import datetime, time, timedelta
 
@@ -8,7 +9,10 @@ from core.rbac import apply_scope
 from queries import bookings as bookings_q
 from queries import notifications as notifications_q
 from schemas.booking import BookingCreate
+from services.callbacks import close_callback, lock_open_callback
 from services.scheduling import (
+    WORK_END_HOUR,
+    WORK_START_HOUR,
     ensure_ist,
     find_available_slots,
     find_candidate_resources,
@@ -23,6 +27,14 @@ def check_times(start_at, end_at):
     start_at, end_at = ensure_ist(start_at), ensure_ist(end_at)
     if end_at <= start_at:
         raise BadRequest("end_at must be after start_at")
+    if start_at <= datetime.now(IST):
+        raise BadRequest("Choose a time in the future")
+    opens_at = datetime.combine(start_at.date(), time(WORK_START_HOUR), tzinfo=IST)
+    closes_at = datetime.combine(start_at.date(), time(WORK_END_HOUR), tzinfo=IST)
+    if start_at < opens_at or end_at > closes_at:
+        raise BadRequest(
+            f"Choose a time between {WORK_START_HOUR:02d}:00 and {WORK_END_HOUR:02d}:00 on one day"
+        )
     return start_at, end_at
 
 
@@ -36,7 +48,7 @@ def reserve(conn, machine_type_id, field_id, village_id, start_at, end_at, exclu
     ):
         return found
 
-    duration_hours = max(1, int((end_at - start_at).total_seconds() // 3600))
+    duration_hours = math.ceil((end_at - start_at) / timedelta(hours=1))
     next_slot = find_next_free_slot(conn, machine_type_id, field_id, start_at, duration_hours)
     raise Conflict("Slot already taken", next_free_slot=next_slot)
 
@@ -55,6 +67,11 @@ def hide_job_code(access, booking):
     return booking
 
 
+def next_queue_no(conn, start_at):
+    day_start = datetime.combine(start_at.date(), time.min, tzinfo=IST)
+    return bookings_q.get_next_queue_no(conn, day_start, day_start + timedelta(days=1))
+
+
 def notify_farmer(conn, booking, text_hi, text_en):
     notifications_q.insert_notification(
         conn, booking["farmer_id"], booking["id"], "confirm", text_hi, text_en
@@ -66,6 +83,8 @@ def create_booking(conn, access, data):
     farmer_id = access.user["id"] if access.scope == "own" else data.farmer_id
 
     with conn.transaction():
+        if data.callback_id is not None:
+            lock_open_callback(conn, access.user, data.callback_id)
         farmer = bookings_q.get_active_farmer(conn, farmer_id)
         if not farmer:
             raise NotFound("Farmer not found")
@@ -79,8 +98,7 @@ def create_booking(conn, access, data):
         machine_id, tractor_id, operator_id = reserve(
             conn, machine_type["id"], field["id"], field["village_id"], start_at, end_at
         )
-        day_start = datetime.combine(start_at.date(), time.min, tzinfo=IST)
-        queue_no = bookings_q.get_next_queue_no(conn, day_start, day_start + timedelta(days=1))
+        queue_no = next_queue_no(conn, start_at)
         job_code = f"{random.randint(1000, 9999)}"
         booking = bookings_q.insert_booking(
             conn,
@@ -100,7 +118,7 @@ def create_booking(conn, access, data):
             created_by=access.user["id"],
         )
         if data.callback_id is not None:
-            bookings_q.close_callback_with_booking(conn, data.callback_id, booking["id"])
+            close_callback(conn, access.user, data.callback_id, booking)
 
         when = f"{start_at:%d-%m %H:%M}"
         text_hi = f"बुकिंग पक्की! क्यू #{queue_no}, कोड {job_code} ({when})"
@@ -123,15 +141,18 @@ def reschedule_booking(conn, access, booking_id, start_at, end_at):
             conn, existing["machine_type_id"], existing["field_id"], existing["village_id"],
             start_at, end_at, booking_id,
         )
+        queue_no = existing["queue_no"]
+        if start_at.date() != ensure_ist(existing["start_at"]).date():
+            queue_no = next_queue_no(conn, start_at)
         booking = bookings_q.update_booking_schedule(
-            conn, booking_id, *resources, start_at, end_at
+            conn, booking_id, *resources, start_at, end_at, queue_no
         )
 
         when = f"{start_at:%d-%m %H:%M}"
-        text_hi = f"बुकिंग #{booking_id} का नया समय: {when}।"
-        text_en = f"Booking #{booking_id} rescheduled to {when}."
+        text_hi = f"बुकिंग #{booking_id} का नया समय: {when}, क्यू #{queue_no}।"
+        text_en = f"Booking #{booking_id} rescheduled to {when}. Queue #{queue_no}."
         notify_farmer(conn, booking, text_hi, text_en)
-        details = {"rescheduled_to": start_at.isoformat()}
+        details = {"rescheduled_to": start_at.isoformat(), "queue_no": queue_no}
         log_action(conn, access.user, "bookings", booking_id, "update", details)
     return booking, text_hi
 
