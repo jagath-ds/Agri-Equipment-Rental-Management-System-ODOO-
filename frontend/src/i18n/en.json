@@ -351,5 +351,64 @@
       "paymentSaved": "Payment recorded.",
       "remindersSent": "Payment reminders sent to {{count}} farmer(s)."
     }
+  },
+  "operator": {
+    "dayPlan": {
+      "title": "My Day Plan",
+      "subtitle": "Today's assigned jobs in order. Tap a job to start or update it.",
+      "openJob": "Open Job",
+      "empty": "No jobs assigned to you right now.",
+      "acres": "acres",
+      "field": "Field"
+    },
+    "job": {
+      "back": "Back to Day Plan",
+      "startTitle": "Start Job",
+      "startMeter": "Start Hour Meter",
+      "startBtn": "START JOB",
+      "running": "Job Running",
+      "paused": "Job Paused",
+      "pauseStuck": "Pause (Stuck)",
+      "pauseBreakdown": "Pause (Breakdown)",
+      "resumeBtn": "RESUME JOB",
+      "endTitle": "End Job & Submit",
+      "endMeter": "End Hour Meter",
+      "acresCovered": "Acres Covered",
+      "stuckMins": "Stuck Time (minutes)",
+      "photo": "Field Photo",
+      "photoPicked": "Photo selected:",
+      "jobCode": "Farmer's 4-digit Job Code",
+      "jobCodePlaceholder": "e.g. 4821",
+      "endBtn": "END JOB & GENERATE BILL",
+      "doneBanner": "Job completed! The server generated the bill automatically for the farmer.",
+      "startedToast": "Job started.",
+      "pausedToast": "Job paused.",
+      "resumedToast": "Job resumed.",
+      "endedToast": "Job finished! Bill sent to farmer.",
+      "elapsed": "Elapsed Time",
+      "meterStart": "Start Meter",
+      "meterEnd": "End Meter",
+      "stuckTotal": "Stuck Minutes"
+    },
+    "diesel": {
+      "title": "Add Diesel",
+      "subtitle": "Record diesel litres and cost against a machine (and active job).",
+      "machine": "Machine",
+      "litres": "Litres",
+      "cost": "Cost (₹)",
+      "saveBtn": "Save Diesel Entry",
+      "savedToast": "Diesel entry saved.",
+      "recent": "Recent Diesel Entries"
+    },
+    "breakdown": {
+      "title": "Report Breakdown",
+      "subtitle": "Marks the machine In Repair and alerts Staff & Owner immediately.",
+      "machine": "Machine",
+      "issue": "What happened?",
+      "issuePlaceholder": "e.g. Thresher belt broke in field",
+      "submitBtn": "REPORT BREAKDOWN",
+      "savedToast": "Breakdown reported! Machine marked In Repair.",
+      "history": "Reported Breakdowns & Repairs"
+    }
   }
 }

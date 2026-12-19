@@ -21,6 +21,10 @@ import { SendMessagesPage } from '@/pages/staff/SendMessagesPage';
 import { MachinesPage } from '@/pages/staff/MachinesPage';
 import { ToolsCounterPage } from '@/pages/staff/ToolsCounterPage';
 import { BillingDeskPage } from '@/pages/staff/BillingDeskPage';
+import { DayPlanPage } from '@/pages/operator/DayPlanPage';
+import { JobScreenPage } from '@/pages/operator/JobScreenPage';
+import { DieselPage } from '@/pages/operator/DieselPage';
+import { BreakdownPage } from '@/pages/operator/BreakdownPage';
 
 // Redirects root path "/" to the user's permission-based landing screen or /login.
 function HomeRedirect() {
@@ -157,7 +161,15 @@ export function App() {
           path="/jobs"
           element={
             <RouteGuard module="jobs">
-              <PhasePlaceholderPage titleKey="nav.modules.jobs" module="jobs" phase={4} />
+              <DayPlanPage />
+            </RouteGuard>
+          }
+        />
+        <Route
+          path="/jobs/:id"
+          element={
+            <RouteGuard module="jobs">
+              <JobScreenPage />
             </RouteGuard>
           }
         />
@@ -165,7 +177,7 @@ export function App() {
           path="/diesel"
           element={
             <RouteGuard module="diesel">
-              <PhasePlaceholderPage titleKey="nav.modules.diesel" module="diesel" phase={4} />
+              <DieselPage />
             </RouteGuard>
           }
         />
@@ -173,7 +185,7 @@ export function App() {
           path="/repairs"
           element={
             <RouteGuard module="repairs">
-              <PhasePlaceholderPage titleKey="nav.modules.repairs" module="repairs" phase={4} />
+              <BreakdownPage />
             </RouteGuard>
           }
         />

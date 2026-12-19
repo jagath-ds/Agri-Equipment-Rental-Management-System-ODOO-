@@ -567,6 +567,142 @@ let PAYMENTS = [
   { id: 2, bill_id: 3, farmer_name: 'Devendra Patidar', amount: 2700, mode: 'cash', received_by: 'Pooja Verma', created_at: '2026-12-08T14:00:00Z' },
 ];
 
+// --- Phase 4 Operator Mock Fixtures (no prices exposed in operator job responses) ---
+let OPERATOR_JOBS = [
+  {
+    id: 1,
+    booking_id: 1,
+    operator_id: 4,
+    farmer_name: 'Devendra Patidar',
+    farmer_phone: '9826011001',
+    village_name: 'Depalpur',
+    village_name_hi: 'देपालपुर',
+    field_name: 'North Well Plot',
+    acres: 3.5,
+    machine_id: 7,
+    machine_code: 'SD-02',
+    tractor_code: 'TR-01',
+    machine_type_name: 'Seed Drill',
+    machine_type_name_hi: 'सीड ड्रिल',
+    unit: 'acre',
+    crop: 'Wheat',
+    start_at: '2026-12-20T03:30:00Z',
+    status: 'booked', // booked | in_progress | paused | done
+    started_at: null,
+    paused_at: null,
+    pause_reason: null,
+    ended_at: null,
+    start_meter: null,
+    end_meter: null,
+    stuck_minutes: 0,
+    acres_covered: null,
+    photo_name: null,
+    expected_job_code: '4821', // Checked server-side only, stripped before returning to operator UI
+  },
+  {
+    id: 2,
+    booking_id: 4,
+    operator_id: 4,
+    farmer_name: 'Devendra Patidar',
+    farmer_phone: '9826011001',
+    village_name: 'Depalpur',
+    village_name_hi: 'देपालपुर',
+    field_name: 'North Well Plot',
+    acres: 3.5,
+    machine_id: 9,
+    machine_code: 'CH-02',
+    tractor_code: null,
+    machine_type_name: 'Combine Harvester',
+    machine_type_name_hi: 'कम्बाइन हार्वेस्टर',
+    unit: 'acre',
+    crop: 'Wheat',
+    start_at: '2026-12-21T04:00:00Z',
+    status: 'booked',
+    started_at: null,
+    paused_at: null,
+    pause_reason: null,
+    ended_at: null,
+    start_meter: null,
+    end_meter: null,
+    stuck_minutes: 0,
+    acres_covered: null,
+    photo_name: null,
+    expected_job_code: '5502',
+  },
+  {
+    id: 3,
+    booking_id: 3,
+    operator_id: 4,
+    farmer_name: 'Devendra Patidar',
+    farmer_phone: '9826011001',
+    village_name: 'Depalpur',
+    village_name_hi: 'देपालपुर',
+    field_name: 'Canal Road Field',
+    acres: 2.0,
+    machine_id: 4,
+    machine_code: 'TR-04',
+    tractor_code: null,
+    machine_type_name: 'Tractor + Rotavator',
+    machine_type_name_hi: 'ट्रैक्टर + रोटावेटर',
+    unit: 'hour',
+    crop: 'Potato',
+    start_at: '2026-12-17T04:00:00Z',
+    status: 'done',
+    started_at: '2026-12-17T04:00:00Z',
+    paused_at: null,
+    pause_reason: null,
+    ended_at: '2026-12-17T08:36:00Z',
+    start_meter: 120.0,
+    end_meter: 124.6,
+    stuck_minutes: 60,
+    acres_covered: 2.0,
+    photo_name: 'field-1904.jpg',
+    expected_job_code: '1904',
+  },
+  {
+    id: 4,
+    booking_id: 2,
+    operator_id: 6, // Assigned to another operator — confirms 404 isolation for Rameshwar
+    farmer_name: 'Sunita Bai',
+    farmer_phone: '9826011002',
+    village_name: 'Sanwer',
+    village_name_hi: 'सांवेर',
+    field_name: 'Temple Side Khet',
+    acres: 4.2,
+    machine_id: 8,
+    machine_code: 'CH-01',
+    tractor_code: null,
+    machine_type_name: 'Combine Harvester',
+    machine_type_name_hi: 'कम्बाइन हार्वेस्टर',
+    unit: 'acre',
+    crop: 'Soybean',
+    start_at: '2026-12-20T05:00:00Z',
+    status: 'in_progress',
+    started_at: '2026-12-20T05:00:00Z',
+    paused_at: null,
+    pause_reason: null,
+    ended_at: null,
+    start_meter: 612.0,
+    end_meter: null,
+    stuck_minutes: 0,
+    acres_covered: null,
+    photo_name: null,
+    expected_job_code: '7319',
+  },
+];
+
+let nextDieselId = 10;
+let DIESEL_ENTRIES = [
+  { id: 1, operator_id: 4, machine_id: 4, machine_code: 'TR-04', booking_id: 3, litres: 25, cost: 2375, added_by: 'Rameshwar Patidar', created_at: '2026-12-17T03:45:00Z' },
+  { id: 2, operator_id: 6, machine_id: 8, machine_code: 'CH-01', booking_id: 2, litres: 40, cost: 3800, added_by: 'Vikram Solanki', created_at: '2026-12-19T04:15:00Z' },
+];
+
+function sanitizeJobForClient(job) {
+  // Never expose expected_job_code or pricing to the operator UI
+  const { expected_job_code, ...safe } = job;
+  return safe;
+}
+
 function delay(ms = 140) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -1342,6 +1478,163 @@ export async function mockDispatch(path, { method = 'GET', body = null, params =
     const perm = getPerm(me, 'logs');
     if (!perm?.can_read) return mockError(403, 'Not allowed to view SMS logs.');
     return [...SMS_MESSAGES].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  }
+
+  // --- Phase 4 Operator Jobs ---
+  if (path === API_PATHS.jobs && upper === 'GET') {
+    const perm = getPerm(me, 'jobs');
+    if (!perm?.can_read) return mockError(403, 'Not allowed to view jobs.');
+    const rows = perm.scope === 'own' ? OPERATOR_JOBS.filter((j) => j.operator_id === me.user.id) : OPERATOR_JOBS;
+    return rows.map(sanitizeJobForClient);
+  }
+
+  const jobMatch = path.match(/^\/api\/jobs\/(\d+)(\/(start|pause|resume|end))?$/);
+  if (jobMatch) {
+    const id = Number(jobMatch[1]);
+    const action = jobMatch[3];
+    const perm = getPerm(me, 'jobs');
+    const idx = OPERATOR_JOBS.findIndex((j) => j.id === id);
+    if (idx === -1) return mockError(404, 'Job not found.');
+    if (perm?.scope === 'own' && OPERATOR_JOBS[idx].operator_id !== me.user.id) {
+      return mockError(404, 'Job not found or outside your access scope.');
+    }
+    if (!action && upper === 'GET') {
+      if (!perm?.can_read) return mockError(403, 'Not allowed to view jobs.');
+      return sanitizeJobForClient(OPERATOR_JOBS[idx]);
+    }
+    if (!perm?.can_update) return mockError(403, 'Not allowed to update jobs.');
+    const job = OPERATOR_JOBS[idx];
+
+    if (action === 'start' && upper === 'POST') {
+      const startMeter = Number(body?.start_meter || 0);
+      if (Number.isNaN(startMeter) || startMeter < 0) return mockError(400, 'Enter a valid start hour meter.');
+      job.status = 'in_progress';
+      job.started_at = new Date().toISOString();
+      job.start_meter = startMeter;
+      const b = BOOKINGS.find((x) => x.id === job.booking_id);
+      if (b) b.status = 'in_progress';
+      return sanitizeJobForClient(job);
+    }
+
+    if (action === 'pause' && upper === 'POST') {
+      job.status = 'paused';
+      job.paused_at = new Date().toISOString();
+      job.pause_reason = body?.reason === 'breakdown' ? 'breakdown' : 'stuck';
+      return sanitizeJobForClient(job);
+    }
+
+    if (action === 'resume' && upper === 'POST') {
+      if (job.paused_at) {
+        const pausedMins = Math.max(1, Math.round((Date.now() - new Date(job.paused_at).getTime()) / 60000));
+        job.stuck_minutes = (job.stuck_minutes || 0) + pausedMins;
+      }
+      job.paused_at = null;
+      job.pause_reason = null;
+      job.status = 'in_progress';
+      return sanitizeJobForClient(job);
+    }
+
+    if (action === 'end' && upper === 'POST') {
+      const enteredCode = String(body?.job_code || '').trim();
+      if (enteredCode !== String(job.expected_job_code)) {
+        return mockError(400, 'Invalid 4-digit job code. Please check with the farmer.');
+      }
+      const endMeter = Number(body?.end_meter || job.start_meter || 0);
+      if (endMeter < Number(job.start_meter || 0)) {
+        return mockError(400, 'End hour meter cannot be less than start meter.');
+      }
+      const acresCovered = Number(body?.acres_covered || job.acres || 0);
+      const extraStuckMins = Number(body?.stuck_minutes ?? job.stuck_minutes ?? 0);
+      job.status = 'done';
+      job.ended_at = new Date().toISOString();
+      job.end_meter = endMeter;
+      job.acres_covered = acresCovered;
+      job.stuck_minutes = extraStuckMins;
+      job.photo_name = body?.photo_name || job.photo_name;
+
+      // Update booking & machine engine hours
+      const booking = BOOKINGS.find((x) => x.id === job.booking_id);
+      if (booking) booking.status = 'done';
+      const machine = MACHINES.find((m) => m.id === job.machine_id);
+      if (machine) {
+        const runHrs = Math.max(0, endMeter - Number(job.start_meter || 0));
+        machine.engine_hours = Number((machine.engine_hours + runHrs).toFixed(1));
+        machine.status = 'available';
+        if (machine.service_due_at_hours - machine.engine_hours <= 10) {
+          machine.service_warning = true;
+        }
+      }
+
+      // Generate automatic bill (server-side math only, GST always ₹0)
+      if (booking) {
+        const stuckHrs = Number((extraStuckMins / 60).toFixed(2));
+        const billQty =
+          booking.unit === 'hour'
+            ? Number(Math.max(0, endMeter - Number(job.start_meter || 0) - stuckHrs).toFixed(2))
+            : acresCovered;
+        const gross = Math.round(billQty * booking.rate);
+        BILLS.unshift({
+          id: Date.now(),
+          farmer_id: booking.farmer_id,
+          booking_id: booking.id,
+          description: `${booking.machine_type_name} (${booking.machine_code}) — ${booking.field_name}`,
+          description_hi: `${booking.machine_type_name_hi} (${booking.machine_code}) — ${booking.field_name}`,
+          meter_start: job.start_meter,
+          meter_end: endMeter,
+          stuck_hours: stuckHrs,
+          qty: billQty,
+          unit: booking.unit,
+          rate: booking.rate,
+          discount: 0,
+          gst_amount: 0,
+          amount: gross,
+          paid_amount: 0,
+          due_amount: gross,
+          status: 'unpaid',
+          created_at: new Date().toISOString(),
+        });
+      }
+
+      return { job: sanitizeJobForClient(job), bill_generated: true };
+    }
+  }
+
+  // DIESEL ENTRIES
+  if (path === API_PATHS.diesel) {
+    const perm = getPerm(me, 'diesel');
+    if (upper === 'GET') {
+      if (!perm?.can_read) return mockError(403, 'Not allowed to view diesel entries.');
+      const rows = perm.scope === 'own' ? DIESEL_ENTRIES.filter((d) => d.operator_id === me.user.id) : DIESEL_ENTRIES;
+      return [...rows].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    }
+    if (upper === 'POST') {
+      if (!perm?.can_create) return mockError(403, 'Not allowed to log diesel.');
+      const machine = MACHINES.find((m) => m.id === Number(body?.machine_id));
+      const row = {
+        id: nextDieselId++,
+        operator_id: me.user.id,
+        machine_id: Number(body?.machine_id),
+        machine_code: machine?.code || body?.machine_code || 'TR-01',
+        booking_id: body?.booking_id ? Number(body.booking_id) : null,
+        litres: Number(body?.litres || 0),
+        cost: Number(body?.cost || 0),
+        added_by: me.user.name,
+        created_at: new Date().toISOString(),
+      };
+      DIESEL_ENTRIES = [row, ...DIESEL_ENTRIES];
+      return row;
+    }
+  }
+
+  // Allow operators basic fleet list lookup for Diesel & Breakdown dropdowns
+  if (path === `${API_PATHS.machines}/picker` && upper === 'GET') {
+    return MACHINES.filter((m) => !m.is_tool).map((m) => ({
+      id: m.id,
+      code: m.code,
+      type_name: m.type_name,
+      type_name_hi: m.type_name_hi,
+      status: m.status,
+    }));
   }
 
   // Debug error triggers
