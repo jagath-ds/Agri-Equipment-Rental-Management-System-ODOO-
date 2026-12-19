@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { fetchMe } from '@/api/auth';
+import { fetchMe, logoutApi } from '@/api/auth';
 import { getToken, setToken } from '@/api/client';
 
 export const ME_QUERY_KEY = ['me'];
@@ -19,11 +19,17 @@ export function useMe() {
   });
 }
 
-// Hook returning a sign-out function that clears JWT and resets query cache.
+// Hook returning a sign-out function that notifies the server, clears JWT, and resets cache.
 export function useSignOut() {
   const queryClient = useQueryClient();
-  return () => {
-    setToken(null);
-    queryClient.clear();
+  return async () => {
+    try {
+      if (getToken()) await logoutApi();
+    } catch {
+      // Ignore network/401 errors so the user can always sign out locally
+    } finally {
+      setToken(null);
+      queryClient.clear();
+    }
   };
 }

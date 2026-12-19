@@ -22,8 +22,8 @@ export function Topbar({ me, onOpenMenu }) {
     .slice(0, 2)
     .toUpperCase();
 
-  const handleLogout = () => {
-    signOut();
+  const handleLogout = async () => {
+    await signOut();
     navigate('/login', { replace: true });
   };
 
