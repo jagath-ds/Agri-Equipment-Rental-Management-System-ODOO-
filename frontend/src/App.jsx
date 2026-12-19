@@ -25,6 +25,11 @@ import { DayPlanPage } from '@/pages/operator/DayPlanPage';
 import { JobScreenPage } from '@/pages/operator/JobScreenPage';
 import { DieselPage } from '@/pages/operator/DieselPage';
 import { BreakdownPage } from '@/pages/operator/BreakdownPage';
+import { OwnerDashboardPage } from '@/pages/owner/OwnerDashboardPage';
+import { FinancesPage } from '@/pages/owner/FinancesPage';
+import { UsersPage } from '@/pages/admin/UsersPage';
+import { PermissionsGridPage } from '@/pages/admin/PermissionsGridPage';
+import { LogsViewerPage } from '@/pages/admin/LogsViewerPage';
 
 // Redirects root path "/" to the user's permission-based landing screen or /login.
 function HomeRedirect() {
@@ -195,7 +200,7 @@ export function App() {
           path="/dashboard"
           element={
             <RouteGuard module="reports">
-              <PhasePlaceholderPage titleKey="nav.modules.dashboard" module="reports" phase={5} />
+              <OwnerDashboardPage />
             </RouteGuard>
           }
         />
@@ -203,7 +208,7 @@ export function App() {
           path="/finances"
           element={
             <RouteGuard module="finances">
-              <PhasePlaceholderPage titleKey="nav.modules.finances" module="finances" phase={5} />
+              <FinancesPage />
             </RouteGuard>
           }
         />
@@ -211,7 +216,7 @@ export function App() {
           path="/admin/users"
           element={
             <RouteGuard module="users">
-              <PhasePlaceholderPage titleKey="nav.modules.users" module="users" phase={5} />
+              <UsersPage />
             </RouteGuard>
           }
         />
@@ -219,7 +224,7 @@ export function App() {
           path="/admin/permissions"
           element={
             <RouteGuard module="permissions">
-              <PhasePlaceholderPage titleKey="nav.modules.permissions" module="permissions" phase={5} />
+              <PermissionsGridPage />
             </RouteGuard>
           }
         />
@@ -227,7 +232,7 @@ export function App() {
           path="/admin/logs"
           element={
             <RouteGuard module="logs">
-              <PhasePlaceholderPage titleKey="nav.modules.logs" module="logs" phase={5} />
+              <LogsViewerPage />
             </RouteGuard>
           }
         />

@@ -697,6 +697,20 @@ let DIESEL_ENTRIES = [
   { id: 2, operator_id: 6, machine_id: 8, machine_code: 'CH-01', booking_id: 2, litres: 40, cost: 3800, added_by: 'Vikram Solanki', created_at: '2026-12-19T04:15:00Z' },
 ];
 
+// --- Phase 5 Owner & Admin Mock Fixtures ---
+let FINANCES = [
+  { id: 1, type: 'loan_emi', machine_code: 'CH-01', title: 'SBI Tractor & Harvester Loan EMI (Dec)', amount: 42000, due_date: '2026-12-28T00:00:00Z', status: 'pending' },
+  { id: 2, type: 'loan_emi', machine_code: 'TR-04', title: 'HDFC Tractor Loan EMI (Nov)', amount: 18500, due_date: '2026-11-28T00:00:00Z', status: 'paid' },
+  { id: 3, type: 'subsidy', machine_code: 'CH-02', title: 'MP Govt 40% Combine Harvester Subsidy Claim', amount: 640000, due_date: '2027-01-15T00:00:00Z', status: 'pending' },
+];
+
+let AUDIT_LOGS = [
+  { id: 1, user_name: 'Rajesh Tiwari', module: 'permissions', record_id: 'staff', action: 'update', details: 'Enabled notifications.create for Staff', created_at: '2026-12-19T04:00:00Z' },
+  { id: 2, user_name: 'Pooja Verma', module: 'bookings', record_id: '1', action: 'create', details: 'Booked SD-02 + TR-01 for Devendra Patidar', created_at: '2026-12-19T05:10:00Z' },
+  { id: 3, user_name: 'Vikram Solanki', module: 'repairs', record_id: '1', action: 'create', details: 'Reported breakdown on CH-01 (thresher belt)', created_at: '2026-12-19T08:30:00Z' },
+  { id: 4, user_name: 'Pooja Verma', module: 'payments', record_id: '1', action: 'create', details: 'Recorded ₹2,000 UPI payment on Bill #1', created_at: '2026-12-17T11:00:00Z' },
+];
+
 function sanitizeJobForClient(job) {
   // Never expose expected_job_code or pricing to the operator UI
   const { expected_job_code, ...safe } = job;
@@ -1635,6 +1649,191 @@ export async function mockDispatch(path, { method = 'GET', body = null, params =
       type_name_hi: m.type_name_hi,
       status: m.status,
     }));
+  }
+
+  // --- Phase 5 Owner Reports ---
+  if (path === API_PATHS.reports && upper === 'GET') {
+    const perm = getPerm(me, 'reports');
+    if (!perm?.can_read) return mockError(403, 'Not allowed to view reports.');
+    const period = params?.period || 'season';
+    const scale = period === 'today' ? 0.08 : period === 'week' ? 0.28 : 1;
+    const perMachine = [
+      { code: 'TR-01', name: 'Tractor + Rotavator', income: Math.round(48000 * scale), diesel: Math.round(12500 * scale), repairs: Math.round(2500 * scale), op_pay: Math.round(5760 * scale), hours: Number((48 * scale).toFixed(1)), utilization: period === 'today' ? 65 : 74, idle: false },
+      { code: 'TR-02', name: 'Tractor + Rotavator', income: Math.round(36000 * scale), diesel: Math.round(9200 * scale), repairs: Math.round(1200 * scale), op_pay: Math.round(4320 * scale), hours: Number((36 * scale).toFixed(1)), utilization: period === 'today' ? 40 : 55, idle: false },
+      { code: 'TR-04', name: 'Tractor + Rotavator', income: Math.round(41600 * scale), diesel: Math.round(11000 * scale), repairs: Math.round(1800 * scale), op_pay: Math.round(4990 * scale), hours: Number((41.6 * scale).toFixed(1)), utilization: 64, idle: false },
+      { code: 'TR-05', name: 'Tractor + Rotavator', income: Math.round(2000 * scale), diesel: Math.round(800 * scale), repairs: 0, op_pay: Math.round(240 * scale), hours: Number((2 * scale).toFixed(1)), utilization: 8, idle: true },
+      { code: 'SD-01', name: 'Seed Drill', income: Math.round(27000 * scale), diesel: 0, repairs: Math.round(600 * scale), op_pay: Math.round(3600 * scale), hours: Number((30 * scale).toFixed(1)), utilization: 52, idle: false },
+      { code: 'SD-02', name: 'Seed Drill', income: Math.round(31500 * scale), diesel: 0, repairs: Math.round(400 * scale), op_pay: Math.round(4200 * scale), hours: Number((35 * scale).toFixed(1)), utilization: 61, idle: false },
+      { code: 'CH-01', name: 'Combine Harvester', income: Math.round(94000 * scale), diesel: Math.round(19000 * scale), repairs: Math.round(4200 * scale), op_pay: Math.round(6110 * scale), hours: Number((47 * scale).toFixed(1)), utilization: 78, idle: false },
+      { code: 'CH-02', name: 'Combine Harvester', income: Math.round(62000 * scale), diesel: Math.round(14500 * scale), repairs: Math.round(1500 * scale), op_pay: Math.round(4030 * scale), hours: Number((31 * scale).toFixed(1)), utilization: 54, idle: false },
+      { code: 'SR-01', name: 'Straw Reaper', income: 0, diesel: 0, repairs: 0, op_pay: 0, hours: 0, utilization: 0, idle: true },
+    ].map((m) => {
+      const cost = m.diesel + m.repairs + m.op_pay;
+      return { ...m, cost, profit: m.income - cost };
+    });
+
+    const totalIncome = perMachine.reduce((s, m) => s + m.income, 0);
+    const totalDiesel = perMachine.reduce((s, m) => s + m.diesel, 0);
+    const totalRepairs = perMachine.reduce((s, m) => s + m.repairs, 0);
+    const totalOpPay = perMachine.reduce((s, m) => s + m.op_pay, 0);
+    const emiPaid = FINANCES.filter((f) => f.type === 'loan_emi' && f.status === 'paid').reduce((s, f) => s + f.amount, 0);
+    const emiScaled = period === 'season' ? emiPaid : 0;
+    const totalCost = totalDiesel + totalRepairs + totalOpPay + emiScaled;
+
+    const dues = BILLS.filter((b) => b.due_amount > 0)
+      .map((b) => {
+        const f = FARMERS.find((x) => x.id === b.farmer_id);
+        return {
+          bill_id: b.id,
+          farmer_name: f?.name || `Farmer #${b.farmer_id}`,
+          village: f?.village_name || 'Indore',
+          due_amount: b.due_amount,
+          created_at: b.created_at,
+        };
+      })
+      .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+
+    const operatorPay = OPERATORS.map((op, i) => {
+      const hrs = Number(((i === 0 ? 48 : i === 1 ? 47 : i === 2 ? 24 : 31) * scale).toFixed(1));
+      return { id: op.id, name: op.name, hours: hrs, hourly_wage: op.hourly_wage, pay: Math.round(hrs * op.hourly_wage) };
+    });
+
+    const toolsSummary = {
+      deposits_held: TOOL_RENTALS.filter((r) => r.status === 'open').reduce((s, r) => s + r.deposit, 0),
+      late_returns: TOOL_RENTALS.filter((r) => r.late_days > 0).length,
+      damage_collected: TOOL_RENTALS.reduce((s, r) => s + (r.damage_fee || 0), 0),
+    };
+
+    return {
+      period,
+      pnl: { income: totalIncome, diesel: totalDiesel, repairs: totalRepairs, operator_pay: totalOpPay, emis_paid: emiScaled, total_cost: totalCost, profit: totalIncome - totalCost },
+      total_dues: dues.reduce((s, d) => s + d.due_amount, 0),
+      per_machine: perMachine,
+      dues,
+      operator_pay: operatorPay,
+      tools_summary: toolsSummary,
+    };
+  }
+
+  // FINANCES (Loans/EMIs & 40% Harvester Subsidy)
+  if (path === API_PATHS.finances && upper === 'GET') {
+    const perm = getPerm(me, 'finances');
+    if (!perm?.can_read) return mockError(403, 'Not allowed to view finances.');
+    return FINANCES;
+  }
+  const finMatch = path.match(/^\/api\/finances\/(\d+)$/);
+  if (finMatch && upper === 'PATCH') {
+    const perm = getPerm(me, 'finances');
+    if (!perm?.can_update) return mockError(403, 'Not allowed to update finances.');
+    const id = Number(finMatch[1]);
+    const idx = FINANCES.findIndex((f) => f.id === id);
+    if (idx === -1) return mockError(404, 'Finance record not found.');
+    FINANCES[idx] = { ...FINANCES[idx], status: body?.status || FINANCES[idx].status };
+    AUDIT_LOGS.unshift({ id: Date.now(), user_name: me.user.name, module: 'finances', record_id: String(id), action: 'update', details: `Marked ${FINANCES[idx].title} as ${FINANCES[idx].status}`, created_at: new Date().toISOString() });
+    return FINANCES[idx];
+  }
+
+  // ADMIN USERS
+  if (path === API_PATHS.users) {
+    const perm = getPerm(me, 'users');
+    if (upper === 'GET') {
+      if (!perm?.can_read) return mockError(403, 'Not allowed to view users.');
+      return Object.values(MOCK_USERS).map(({ me: u }) => ({
+        id: u.user.id,
+        name: u.user.name,
+        phone: u.user.phone,
+        village: u.user.village,
+        role: u.role.name,
+        is_active: u.user.is_active,
+      }));
+    }
+    if (upper === 'POST') {
+      if (!perm?.can_create) return mockError(403, 'Not allowed to create users.');
+      const phone = normalizePhone(body?.phone);
+      const roleName = body?.role || 'staff';
+      const templateUser = Object.values(MOCK_USERS).find((x) => x.me.role.name === roleName);
+      MOCK_USERS[phone] = {
+        password: body?.password || 'password',
+        me: {
+          user: { id: Date.now(), name: String(body?.name || '').trim(), name_hi: String(body?.name || '').trim(), phone, village: body?.village || 'Indore', preferred_lang: roleName === 'farmer' || roleName === 'operator' ? 'hi' : 'en', is_active: true },
+          role: templateUser ? templateUser.me.role : { id: 3, name: roleName },
+          permissions: templateUser ? JSON.parse(JSON.stringify(templateUser.me.permissions)) : [],
+        },
+      };
+      AUDIT_LOGS.unshift({ id: Date.now(), user_name: me.user.name, module: 'users', record_id: phone, action: 'create', details: `Created ${roleName} user ${body?.name}`, created_at: new Date().toISOString() });
+      return { ok: true, phone };
+    }
+  }
+  const userMatch = path.match(/^\/api\/users\/(\d+)$/);
+  if (userMatch && upper === 'PATCH') {
+    const perm = getPerm(me, 'users');
+    if (!perm?.can_update) return mockError(403, 'Not allowed to edit users.');
+    const targetId = Number(userMatch[1]);
+    const entry = Object.values(MOCK_USERS).find((x) => x.me.user.id === targetId);
+    if (!entry) return mockError(404, 'User not found.');
+    if (body?.is_active !== undefined) entry.me.user.is_active = Boolean(body.is_active);
+    if (body?.role && body.role !== entry.me.role.name) {
+      const tmpl = Object.values(MOCK_USERS).find((x) => x.me.role.name === body.role);
+      if (tmpl) {
+        entry.me.role = tmpl.me.role;
+        entry.me.permissions = JSON.parse(JSON.stringify(tmpl.me.permissions));
+      }
+    }
+    AUDIT_LOGS.unshift({ id: Date.now(), user_name: me.user.name, module: 'users', record_id: String(targetId), action: 'update', details: `Updated user ${entry.me.user.name}`, created_at: new Date().toISOString() });
+    return entry.me.user;
+  }
+
+  // LIVE RBAC PERMISSIONS MATRIX
+  if (path === API_PATHS.permissions && upper === 'GET') {
+    const perm = getPerm(me, 'permissions');
+    if (!perm?.can_read) return mockError(403, 'Not allowed to view permissions.');
+    const roleNames = ['admin', 'owner', 'staff', 'operator', 'farmer'];
+    const roles = {};
+    roleNames.forEach((rn) => {
+      const sample = Object.values(MOCK_USERS).find((x) => x.me.role.name === rn);
+      const map = new Map((sample?.me.permissions || []).map((row) => [row.module, row]));
+      roles[rn] = ALL_MODULES.map((m) => map.get(m) || p(m, 0, 0, 0, 0, rn === 'farmer' || rn === 'operator' ? 'own' : 'all'));
+    });
+    return { modules: ALL_MODULES, roles };
+  }
+  const permRoleMatch = path.match(/^\/api\/permissions\/([a-z]+)$/);
+  if (permRoleMatch && upper === 'PUT') {
+    const perm = getPerm(me, 'permissions');
+    if (!perm?.can_update) return mockError(403, 'Not allowed to edit permissions.');
+    const roleName = permRoleMatch[1];
+    const nextRows = Array.isArray(body?.permissions) ? body.permissions : [];
+    // Prevent admin from locking themselves out of permissions
+    const sanitized = nextRows.map((row) =>
+      roleName === 'admin' && row.module === 'permissions'
+        ? { ...row, can_read: true, can_update: true, scope: 'all' }
+        : row
+    );
+    Object.values(MOCK_USERS).forEach((entry) => {
+      if (entry.me.role.name === roleName) {
+        entry.me.permissions = JSON.parse(JSON.stringify(sanitized));
+      }
+    });
+    AUDIT_LOGS.unshift({ id: Date.now(), user_name: me.user.name, module: 'permissions', record_id: roleName, action: 'update', details: `Updated DB permissions for role "${roleName}"`, created_at: new Date().toISOString() });
+    return { ok: true, role: roleName, permissions: sanitized };
+  }
+
+  // AUDIT LOGS & SYSTEM STATUS
+  if (path === API_PATHS.auditLogs && upper === 'GET') {
+    const perm = getPerm(me, 'logs');
+    if (!perm?.can_read) return mockError(403, 'Not allowed to view audit logs.');
+    return AUDIT_LOGS;
+  }
+  if (path === API_PATHS.systemStatus && upper === 'GET') {
+    const perm = getPerm(me, 'logs');
+    if (!perm?.can_read) return mockError(403, 'Not allowed to view system status.');
+    return {
+      db_connected: true,
+      users_count: Object.keys(MOCK_USERS).length,
+      bookings_today: BOOKINGS.length,
+      machines_in_repair: MACHINES.filter((m) => m.status === 'in_repair').length,
+      failed_sms_count: SMS_MESSAGES.filter((s) => s.status === 'failed').length,
+      open_callbacks: CALLBACKS.filter((c) => c.status === 'open').length,
+    };
   }
 
   // Debug error triggers
