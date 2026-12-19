@@ -34,10 +34,35 @@ export function registerApiErrorHandlers({ onUnauthorized, onForbidden }) {
   forbiddenHandler = onForbidden || null;
 }
 
-/** Reads the JWT token from localStorage. */
+/**
+ * UX-only check of a standard 3-part JWT's exp claim (backend still verifies signature).
+ * @param {string} token
+ * @returns {boolean}
+ */
+function isJwtExpired(token) {
+  if (!token || token.startsWith('mock-jwt.')) return false;
+  const parts = token.split('.');
+  if (parts.length !== 3) return false;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(atob(base64));
+    if (typeof payload?.exp !== 'number') return false;
+    return Date.now() >= payload.exp * 1000;
+  } catch {
+    return true;
+  }
+}
+
+/** Reads the JWT token from localStorage and clears it if already expired. */
 export function getToken() {
   try {
-    return window.localStorage.getItem(STORAGE_KEYS.JWT);
+    const token = window.localStorage.getItem(STORAGE_KEYS.JWT);
+    if (!token) return null;
+    if (isJwtExpired(token)) {
+      window.localStorage.removeItem(STORAGE_KEYS.JWT);
+      return null;
+    }
+    return token;
   } catch {
     return null;
   }
