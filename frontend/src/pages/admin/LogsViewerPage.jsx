@@ -47,7 +47,15 @@ export function LogsViewerPage() {
     { key: 'user_name', header: 'User' },
     { key: 'module', header: 'Module', render: (r) => <span className="font-mono text-xs">{r.module}</span> },
     { key: 'action', header: 'Action', render: (r) => <Badge variant="outline">{r.action}</Badge> },
-    { key: 'details', header: 'Details' },
+    {
+      key: 'details',
+      header: 'Details',
+      render: (r) => (
+        <span className="block max-w-md truncate">
+          {r.details && typeof r.details === 'object' ? JSON.stringify(r.details) : r.details || '—'}
+        </span>
+      ),
+    },
     { key: 'created_at', header: 'IST', render: (r) => formatIST(r.created_at, lang) },
   ];
 

@@ -82,10 +82,23 @@ Password for all seeded accounts: **`password`**
 - **Small Tools Counter** (`/tools`): check-out (₹1,000 deposit), late-day flags, check-in with condition + damage fee, and API settlement banner (rent, late fee, damage, refund, extra to khata).
 - **Billing Desk & Payments** (`/payments`): unpaid/partly paid bills, record cash/UPI part or full payments, **Print**, **Send Reminders**, and recent payments list.
 
-### Upcoming Phases
-- **Phase 4**: Operator phone screens (`/jobs`, `/diesel`, `/repairs`)
-- **Phase 5**: Owner dashboard & reports (`/dashboard`, `/finances`) and Admin screens (`/admin/users`, `/admin/permissions`, `/admin/logs` with Audit Logs + `sms_messages` / `notifications` viewer)
-- **Phase 6**: End-to-end QA, RBAC live toggle testing, responsive polish.
+### Phase 4 — Operator Phone Screens (`src/pages/operator/`)
+- **My Day Plan** (`/jobs`): Hindi-first, 8s polling, 48px–56px touch targets, no prices exposed.
+- **Job Screen** (`/jobs/:id`): `START` (meter) → `PAUSE` (stuck / breakdown) → `RESUME` → `END` (end meter, acres, stuck minutes, rear camera photo, farmer's 4-digit job code). Auto-generates bill on completion and enforces `404` on other operators' jobs.
+- **Add Diesel** (`/diesel`): log litres & cost against a machine.
+- **Report Breakdown** (`/repairs`): immediately marks machine `in_repair` and logs repair entry.
+
+### Phase 5 — Owner & Admin Screens (`src/pages/owner/`, `src/pages/admin/`)
+- **Owner Dashboard** (`/dashboard`): `Today` / `This Week` / `This Season` tabs, P&L KPIs, **Recharts** bar chart, per-machine table (idle machines highlighted), dues oldest first, operator pay, tools summary, **Export CSV**, and **Print**.
+- **Finances** (`/finances`): loan EMIs and **40% harvester subsidy claim** status.
+- **Admin Users** (`/admin/users`): list, add, activate/deactivate users & assign roles.
+- **Roles & Permissions Grid** (`/admin/permissions`): live role × module C/R/U/D checkbox grid + `all`/`own` scope dropdown with Admin self-lockout protection.
+- **Audit & SMS Logs Viewer** (`/admin/logs`): System Status strip + **SMS Log (`sms_messages`)**, **In-App Notifications** (detail modal), and **Audit Logs** (handles JSON object `details`).
+
+### Phase 6 — Polish & Demo Readiness
+- Vite `manualChunks` code-splitting (`vendor`, `charts`, `icons`) for clean builds with zero chunk warnings.
+- Full 5-minute click-by-click demo script in [DEMO_SCRIPT.md](./DEMO_SCRIPT.md).
+- Schema alignment notes verified against Member 1's `origin/backendm1` `models.py`.
 
 ---
 
