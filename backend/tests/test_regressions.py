@@ -568,3 +568,59 @@ def test_receive_sms_keeps_incoming_row_even_if_handler_raises(demo, monkeypatch
         receive_sms("err-1", FARMER, "BOOK ROTA 20-06")
     saved = demo.rows("SELECT direction, text FROM sms_messages WHERE gateway_message_id = 'err-1'")
     assert saved == [{"direction": "in", "text": "BOOK ROTA 20-06"}]
+
+
+def test_public_farmer_self_registration(client, demo):
+    villages = client.get("/api/auth/villages")
+    assert villages.status_code == 200
+    village_id = villages.json()[0]["id"]
+    assert set(villages.json()[0].keys()) == {"id", "name", "district"}
+
+    bad_village = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Test Kisan",
+            "phone": "9999988881",
+            "password": "secret",
+            "village_id": 999999,
+        },
+    )
+    assert bad_village.status_code == 400
+
+    res = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Test Kisan",
+            "phone": "9999988881",
+            "password": "secret",
+            "village_id": village_id,
+            "preferred_lang": "en",
+            "role": "admin",
+        },
+    )
+    assert res.status_code == 201
+    body = res.json()
+    assert body["role"]["name"] == "farmer"
+
+    me = client.get("/api/me", headers={"Authorization": f"Bearer {body['access_token']}"})
+    assert me.status_code == 200
+    assert me.json()["role"]["name"] == "farmer"
+    assert me.json()["user"]["preferred_lang"] == "en"
+
+    dup = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Duplicate Kisan",
+            "phone": "9999988881",
+            "password": "secret",
+            "village_id": village_id,
+        },
+    )
+    assert dup.status_code == 409
+
+    audit = demo.rows(
+        "SELECT details FROM audit_logs WHERE module = 'users' AND record_id = %s AND action = 'create'",
+        body["user"]["id"],
+    )
+    assert audit[0]["details"]["source"] == "self_register"
+    assert audit[0]["details"]["role"] == "farmer"

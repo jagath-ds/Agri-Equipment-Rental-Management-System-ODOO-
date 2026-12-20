@@ -3,6 +3,8 @@ export const API_PATHS = {
   me: '/api/me',
   auth: {
     login: '/api/auth/login',
+    register: '/api/auth/register',
+    villages: '/api/auth/villages',
   },
   bookings: '/api/bookings',
   availability: '/api/availability',

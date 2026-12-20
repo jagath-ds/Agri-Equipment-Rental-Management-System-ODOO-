@@ -15,3 +15,17 @@ export function loginWithPhonePassword({ phone, password }) {
     skipAuthRedirect: true,
   });
 }
+
+/** Fetches minimal public village list for farmer self-registration. */
+export function fetchPublicVillages() {
+  return apiRequest(API_PATHS.auth.villages, { method: 'GET', skipAuthRedirect: true });
+}
+
+/** Registers a new farmer account and returns { access_token, user, role }. */
+export function registerFarmer(payload) {
+  return apiRequest(API_PATHS.auth.register, {
+    method: 'POST',
+    body: payload,
+    skipAuthRedirect: true,
+  });
+}

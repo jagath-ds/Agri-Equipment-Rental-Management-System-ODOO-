@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Languages, Loader2, Moon, ShieldCheck, Sprout, Sun, Tractor, UserCheck } from 'lucide-react';
-import { fetchMe, loginWithPhonePassword } from '@/api/auth';
+import { fetchMe, fetchPublicVillages, loginWithPhonePassword, registerFarmer } from '@/api/auth';
 import { setToken } from '@/api/client';
 import { DEMO_USERS } from '@/api/demoUsers';
 import { villageName } from '@/lib/names';
@@ -36,43 +36,87 @@ export function LoginPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
+  const [mode, setMode] = useState('login');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [villageId, setVillageId] = useState('');
+  const [preferredLang, setPreferredLang] = useState(lang);
   const [formError, setFormError] = useState('');
+
+  const { data: villages = [], isLoading: villagesLoading } = useQuery({
+    queryKey: ['public-villages'],
+    queryFn: fetchPublicVillages,
+    enabled: mode === 'register',
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const completeAuth = async (res, isRegister = false) => {
+    setFormError('');
+    queryClient.clear();
+    setToken(res.access_token);
+    try {
+      const me = await queryClient.fetchQuery({ queryKey: ME_QUERY_KEY, queryFn: fetchMe });
+      if (me?.user?.preferred_lang) {
+        setLang(me.user.preferred_lang);
+      }
+      if (isRegister) {
+        pushToast({ variant: 'success', title: t('login.registeredToast') });
+      }
+      navigate(computeLandingPath(me?.permissions), { replace: true });
+    } catch (err) {
+      setToken(null);
+      const message = err?.message || t('errors.networkDesc');
+      setFormError(message);
+      pushToast({ variant: 'error', title: message });
+    }
+  };
 
   const loginMutation = useMutation({
     mutationFn: loginWithPhonePassword,
-    onSuccess: async (res) => {
-      setFormError('');
-      queryClient.clear();
-      setToken(res.access_token);
-      try {
-        const me = await queryClient.fetchQuery({ queryKey: ME_QUERY_KEY, queryFn: fetchMe });
-        if (me?.user?.preferred_lang) {
-          setLang(me.user.preferred_lang);
-        }
-        navigate(computeLandingPath(me?.permissions), { replace: true });
-      } catch (err) {
-        setToken(null);
-        const message = err?.message || t('errors.networkDesc');
-        setFormError(message);
-        pushToast({ variant: 'error', title: message });
-      }
-    },
+    onSuccess: (res) => completeAuth(res, false),
     onError: (err) => {
       setFormError(err.message);
       pushToast({ variant: 'error', title: err.message });
     },
   });
 
+  const registerMutation = useMutation({
+    mutationFn: registerFarmer,
+    onSuccess: (res) => completeAuth(res, true),
+    onError: (err) => {
+      setFormError(err.message);
+      pushToast({ variant: 'error', title: err.message });
+    },
+  });
+
+  const isBusy = loginMutation.isPending || registerMutation.isPending;
+
+  const switchMode = (nextMode) => {
+    setMode(nextMode);
+    setFormError('');
+    if (nextMode === 'register') setPreferredLang(lang);
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
     setFormError('');
+    if (mode === 'register') {
+      registerMutation.mutate({
+        name: name.trim(),
+        phone,
+        password,
+        village_id: Number(villageId),
+        preferred_lang: preferredLang,
+      });
+      return;
+    }
     loginMutation.mutate({ phone, password });
   };
 
   const handleDevPick = (user) => {
     setFormError('');
+    setMode('login');
     setPhone(user.phone);
     setPassword('password');
     loginMutation.mutate({ phone: user.phone, password: 'password' });
@@ -139,7 +183,33 @@ export function LoginPage() {
         <div className="flex flex-col gap-5 lg:col-span-7">
           <Card>
             <CardHeader>
-              <CardTitle className="text-lg">{t('login.signIn')}</CardTitle>
+              <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+                <button
+                  type="button"
+                  onClick={() => switchMode('login')}
+                  className={`cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold transition ${
+                    mode === 'login'
+                      ? 'bg-white text-emerald-700 shadow-sm dark:bg-slate-900 dark:text-emerald-400'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                  }`}
+                >
+                  {t('login.signIn')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchMode('register')}
+                  className={`cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold transition ${
+                    mode === 'register'
+                      ? 'bg-white text-emerald-700 shadow-sm dark:bg-slate-900 dark:text-emerald-400'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                  }`}
+                >
+                  {t('login.registerTab')}
+                </button>
+              </div>
+              <CardTitle className="text-lg">
+                {mode === 'register' ? t('login.registerTitle') : t('login.signIn')}
+              </CardTitle>
             </CardHeader>
             <CardContent className="pb-6">
               {formError && (
@@ -148,6 +218,23 @@ export function LoginPage() {
                 </div>
               )}
               <form onSubmit={handleSubmit} className="space-y-4">
+                {mode === 'register' && (
+                  <div>
+                    <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                      {t('login.fullName')}
+                    </label>
+                    <Input
+                      className="h-12 rounded-xl text-base"
+                      type="text"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder={t('login.fullNamePlaceholder')}
+                      maxLength={100}
+                      required
+                    />
+                  </div>
+                )}
+
                 <div>
                   <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
                     {t('login.phone')}
@@ -160,6 +247,7 @@ export function LoginPage() {
                       className="h-12 rounded-xl text-base"
                       type="tel"
                       inputMode="numeric"
+                      minLength={10}
                       maxLength={10}
                       value={phone}
                       onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
@@ -169,6 +257,44 @@ export function LoginPage() {
                   </div>
                 </div>
 
+                {mode === 'register' && (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                        {t('login.village')}
+                      </label>
+                      <select
+                        value={villageId}
+                        onChange={(e) => setVillageId(e.target.value)}
+                        required
+                        className="focus-ring h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      >
+                        <option value="">
+                          {villagesLoading ? '...' : t('login.villagePlaceholder')}
+                        </option>
+                        {villages.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {villageName(v.name, lang)} ({v.district})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                        {t('login.preferredLang')}
+                      </label>
+                      <select
+                        value={preferredLang}
+                        onChange={(e) => setPreferredLang(e.target.value)}
+                        className="focus-ring h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      >
+                        <option value="hi">हिन्दी (Hindi)</option>
+                        <option value="en">English</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+
                 <div>
                   <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
                     {t('login.password')}
@@ -176,17 +302,26 @@ export function LoginPage() {
                   <Input
                     className="h-12 rounded-xl text-base"
                     type="password"
+                    minLength={mode === 'register' ? 4 : undefined}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder={t('login.passwordPlaceholder')}
-                    autoComplete="current-password"
+                    placeholder={
+                      mode === 'register' ? t('login.passwordHint') : t('login.passwordPlaceholder')
+                    }
+                    autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                     required
                   />
                 </div>
 
-                <Button type="submit" size="lg" className="w-full" disabled={loginMutation.isPending}>
-                  {loginMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {loginMutation.isPending ? t('login.signingIn') : t('login.signIn')}
+                <Button type="submit" size="lg" className="w-full" disabled={isBusy}>
+                  {isBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {mode === 'register'
+                    ? registerMutation.isPending
+                      ? t('login.registering')
+                      : t('login.registerSubmit')
+                    : loginMutation.isPending
+                      ? t('login.signingIn')
+                      : t('login.signIn')}
                 </Button>
               </form>
             </CardContent>
@@ -210,7 +345,7 @@ export function LoginPage() {
                     <button
                       key={user.id}
                       type="button"
-                      disabled={loginMutation.isPending}
+                      disabled={isBusy}
                       onClick={() => handleDevPick(user)}
                       className="focus-ring flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-left transition hover:border-emerald-400 hover:bg-emerald-50/70 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800/70 dark:hover:border-emerald-600 dark:hover:bg-emerald-950/40"
                     >
