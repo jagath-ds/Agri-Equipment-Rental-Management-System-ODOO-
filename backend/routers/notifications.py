@@ -89,19 +89,22 @@ def send_rain_alert(
         rows = notifications_q.get_bookings_for_rain_alert(
             conn, payload.village_ids, day_start, day_end, today, text_hi
         )
+        messages = []
         for row in rows:
             text_en = (
                 f"Rain alert for {payload.date.strftime('%d-%m')}: "
                 f"please choose Keep, Reschedule, or Cancel for booking #{row['booking_id']}."
             )
-            notifications_q.insert_notification(
+            messages.append(notifications_service.create_notification(
                 conn,
                 user_id=row["farmer_id"],
-                booking_id=row["booking_id"],
+                phone=row["farmer_phone"],
                 notif_type="rain",
                 text_hi=text_hi,
                 text_en=text_en,
-            )
+                booking_id=row["booking_id"],
+                sms_en=f"Rain alert ({payload.date:%d-%m}). Reply KEEP, NEW (new date) or CANCEL.",
+            ))
 
         log_action(
             conn,
@@ -112,7 +115,6 @@ def send_rain_alert(
             details={"type": "rain", "village_ids": payload.village_ids, "notified_count": len(rows)},
         )
 
-    messages = [(row["farmer_phone"], text_hi, row["farmer_id"]) for row in rows]
     background.add_task(send_all, messages)
     return RainAlertResponse(notified_count=len(rows))
 

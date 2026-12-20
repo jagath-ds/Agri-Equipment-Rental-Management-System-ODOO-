@@ -5,6 +5,7 @@ import { ArrowLeft, CalendarClock, Loader2 } from 'lucide-react';
 import { API_PATHS } from '@/api/config';
 import { createBooking } from '@/api/farmer';
 import { useApiQuery } from '@/hooks/useApiQuery';
+import { ME_QUERY_KEY, useMe } from '@/hooks/useMe';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useTimeCheck } from '@/hooks/useTimeCheck';
 import { useToast } from '@/hooks/useToast';
@@ -12,6 +13,7 @@ import { useI18n } from '@/i18n';
 import { machineName, machineSlug, unitName, villageName } from '@/lib/names';
 import { formatINR, istDay } from '@/lib/format';
 import { ConflictBanner, NetworkErrorState } from '@/components/feedback/ErrorState';
+import { SmsLanguageChoice } from '@/components/shared/SmsLanguageChoice';
 import { TimeChooser } from '@/components/shared/TimeChooser';
 import { PageSkeleton } from '@/components/feedback/LoadingSkeleton';
 import { Badge } from '@/components/ui/Badge';
@@ -50,12 +52,19 @@ export function BookMachinePage() {
   const [crop, setCrop] = useState('Wheat');
   const [when, setWhen] = useState({ date: istDay(), start: '', end: '' });
   const [conflictError, setConflictError] = useState(null);
+  const [chosenLang, setChosenLang] = useState(null);
+  const { data: me } = useMe();
 
   const { data: farmers = [] } = useApiQuery({
     queryKey: ['farmers'],
     path: API_PATHS.farmers,
     enabled: allScope && can('farmers', 'read') && isAllScope('farmers'),
   });
+
+  const savedLang = allScope
+    ? farmers.find((f) => String(f.id) === selectedFarmerId)?.preferred_lang
+    : me?.user?.preferred_lang;
+  const smsLang = chosenLang || savedLang;
 
   useEffect(() => {
     if (!allScope || !farmers.length || selectedFarmerId) return;
@@ -102,6 +111,8 @@ export function BookMachinePage() {
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       queryClient.invalidateQueries({ queryKey: ['availability'] });
+      queryClient.invalidateQueries({ queryKey: ['farmers'] });
+      queryClient.invalidateQueries({ queryKey: ME_QUERY_KEY });
       if (callbackIdParam) {
         queryClient.invalidateQueries({ queryKey: ['callbacks'] });
       }
@@ -139,6 +150,7 @@ export function BookMachinePage() {
       crop,
       start_at: time.startAt,
       end_at: time.endAt,
+      ...(smsLang ? { preferred_lang: smsLang } : {}),
     });
   };
 
@@ -185,7 +197,10 @@ export function BookMachinePage() {
               </label>
               <select
                 value={selectedFarmerId}
-                onChange={(e) => setSelectedFarmerId(e.target.value)}
+                onChange={(e) => {
+                  setSelectedFarmerId(e.target.value);
+                  setChosenLang(null);
+                }}
                 className="focus-ring h-11 w-full rounded-xl border border-emerald-300 bg-white px-3 text-sm text-slate-900 dark:border-emerald-800 dark:bg-slate-900 dark:text-slate-100"
               >
                 <option value="">{t('book.chooseFarmer')}</option>
@@ -328,6 +343,16 @@ export function BookMachinePage() {
             <TimeChooser value={when} onChange={changeTime} time={time} />
           ) : (
             <p className="text-sm text-slate-500">{t('book.noFieldsHint')}</p>
+          )}
+
+          {smsLang && (
+            <div className="border-t border-slate-100 pt-4 dark:border-slate-800">
+              <SmsLanguageChoice
+                value={smsLang}
+                onChange={setChosenLang}
+                hint={t(allScope ? 'smsLanguage.hintStaff' : 'smsLanguage.hintFarmer')}
+              />
+            </div>
           )}
 
           <div className="pt-2">

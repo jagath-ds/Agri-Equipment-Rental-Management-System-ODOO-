@@ -105,7 +105,7 @@ def test_webhook_replies_once_even_if_the_sms_arrives_twice(t, gateway, monkeypa
     monkeypatch.setattr(settings, "sms_webhook_key", KEY)
     for _ in range(2):
         assert webhook(t, "test-2", "+910000000002", "due").status_code == 200
-    assert [sms["textMessage"]["text"] for sms in gateway] == [REPLIES["no_due"]]
+    assert [sms["textMessage"]["text"] for sms in gateway] == [REPLIES["hi"]["no_due"]]
     rows = t.conn.execute(
         "SELECT direction FROM sms_messages WHERE phone = %s ORDER BY id", [FARMER_PHONE]
     ).fetchall()
@@ -136,7 +136,7 @@ def test_company_senders_and_other_events_get_no_reply(t, gateway, monkeypatch):
 
 
 def test_unknown_phone_becomes_a_callback(t):
-    assert handle(t.conn, None, "0000000009", "Kal tractor?") == REPLIES["call_back"]
+    assert handle(t.conn, None, "0000000009", "Kal tractor?") == REPLIES["hi"]["call_back"]
     callback = last(t, "callbacks")
     assert (callback["phone"], callback["note"]) == ("0000000009", "SMS: Kal tractor?")
 
@@ -148,12 +148,12 @@ def test_unknown_phone_becomes_a_callback(t):
 )
 def test_unclear_sms_becomes_a_callback(t, farmer, text):
     before = count(t, "callbacks")
-    assert handle(t.conn, farmer, FARMER_PHONE, text) == REPLIES["call_back"]
+    assert handle(t.conn, farmer, FARMER_PHONE, text) == REPLIES["hi"]["call_back"]
     assert count(t, "callbacks") == before + 1
 
 
 def test_status_and_due(t, farmer):
-    assert handle(t.conn, farmer, FARMER_PHONE, "status") == REPLIES["no_booking"]
+    assert handle(t.conn, farmer, FARMER_PHONE, "status") == REPLIES["hi"]["no_booking"]
     start = datetime(2099, 6, 20, 8, tzinfo=IST)
     t.conn.execute(
         "UPDATE bookings SET start_at = %s, end_at = %s WHERE id = %s",
@@ -170,7 +170,7 @@ def test_status_and_due(t, farmer):
 def test_keep_and_new(t, farmer):
     for text, response, reply in (("keep", "keep", "kept"), ("NEW", "reschedule", "new_date")):
         alert = add_alert(t)
-        assert handle(t.conn, farmer, FARMER_PHONE, text) == REPLIES[reply]
+        assert handle(t.conn, farmer, FARMER_PHONE, text) == REPLIES["hi"][reply]
         saved = last(t, "notifications")
         assert (saved["id"], saved["response"]) == (alert, response)
     assert last(t, "callbacks")["note"] == f"Wants a new date for booking #{t.booking}"
@@ -190,10 +190,21 @@ def test_dates_mean_the_next_one(text, expected):
     assert find_next_date(text, date(2026, 12, 20)) == expected
 
 
-def test_every_reply_fits_in_one_hindi_sms():
+@pytest.mark.parametrize("lang, longest_sms", [("hi", 70), ("en", 160)])
+def test_every_reply_fits_in_one_sms(lang, longest_sms):
     longest = {
         "start_at": datetime(2026, 12, 20, 18, 30), "machine": "TR-01",
         "due": Decimal("9999999.99"),
     }
-    for reply in REPLIES.values():
-        assert len(reply.format(**longest)) < 70
+    assert REPLIES["en"].keys() == REPLIES["hi"].keys()
+    for reply in REPLIES[lang].values():
+        text = reply.format(**longest)
+        assert len(text) <= longest_sms
+        assert lang == "hi" or text.isascii()
+
+
+def test_replies_follow_the_farmers_language(t, farmer):
+    english_farmer = {**farmer, "preferred_lang": "en"}
+    for text, name in (("DUE", "no_due"), ("STATUS", "no_booking"), ("hello", "call_back")):
+        assert handle(t.conn, english_farmer, FARMER_PHONE, text) == REPLIES["en"][name]
+        assert handle(t.conn, farmer, FARMER_PHONE, text) == REPLIES["hi"][name]

@@ -17,6 +17,7 @@ import { useToast } from '@/hooks/useToast';
 import { useI18n } from '@/i18n';
 import { formatINR, formatISTDate } from '@/lib/format';
 import { villageName } from '@/lib/names';
+import { ShowMoreList } from '@/components/shared/ShowMoreList';
 import { NetworkErrorState } from '@/components/feedback/ErrorState';
 import { PageSkeleton } from '@/components/feedback/LoadingSkeleton';
 import { Badge } from '@/components/ui/Badge';
@@ -224,7 +225,7 @@ export function OwnerDashboardPage() {
             ) : villageDues.length === 0 ? (
               <p className="text-xs text-slate-500">—</p>
             ) : (
-              villageDues.map((d, idx) => (
+              <ShowMoreList items={villageDues} step={8}>{(d, idx) => (
                 <div key={`${d.village}-${idx}`} className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 p-2.5 text-xs dark:border-slate-800">
                   <div>
                     <p className="font-semibold">{villageName(d.village, lang)}</p>
@@ -232,7 +233,7 @@ export function OwnerDashboardPage() {
                   </div>
                   <span className="font-bold text-red-700 dark:text-red-400">{formatINR(d.due_amount)}</span>
                 </div>
-              ))
+              )}</ShowMoreList>
             )}
           </CardContent>
         </Card>
@@ -246,7 +247,7 @@ export function OwnerDashboardPage() {
             {dues.length === 0 ? (
               <p className="text-xs text-slate-500">—</p>
             ) : (
-              dues.map((d) => (
+              <ShowMoreList items={dues} step={8}>{(d) => (
                 <div key={d.bill_id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 p-2.5 text-xs dark:border-slate-800">
                   <div>
                     <p className="font-semibold">{d.farmer_name}</p>
@@ -254,7 +255,7 @@ export function OwnerDashboardPage() {
                   </div>
                   <span className="font-bold text-red-700 dark:text-red-400">{formatINR(d.due_amount)}</span>
                 </div>
-              ))
+              )}</ShowMoreList>
             )}
           </CardContent>
         </Card>

@@ -208,7 +208,7 @@ def test_sms_book_takes_the_next_slot_and_then_says_no(demo):
     assert sorted(starts) == ["06:00", "08:00", "10:00", "12:00", "14:00", "16:00"]
     receive_sms("harv-6", FARMER, f"BOOK HARV {SMS_DAY}")
     receive_sms("harv-7", FARMER, f"BOOK HARV {SMS_DAY}")
-    assert demo.outgoing_sms()[-1]["text"] == REPLIES["no_slot"]
+    assert demo.outgoing_sms()[-1]["text"] == REPLIES["hi"]["no_slot"]
 
 
 def test_sms_cancel_cancels_the_booking_once(demo, alert):
@@ -228,7 +228,7 @@ def test_sms_follows_the_permission_grid(demo):
     assert demo.book(FARMER, "Tractor + Rotavator").status_code == 403
     receive_sms("book-2", FARMER, f"BOOK ROTA {SMS_DAY}")
     assert demo.call(FARMER, "GET", f"/bookings?status=booked&date={DAY}").json() == []
-    assert demo.outgoing_sms()[-1]["text"] == REPLIES["call_back"]
+    assert demo.outgoing_sms()[-1]["text"] == REPLIES["hi"]["call_back"]
     assert len(demo.rows("SELECT id FROM callbacks")) == 1
 
 

@@ -26,11 +26,11 @@ const TEMPLATES = {
   },
   rain: {
     hi: 'बारिश हो सकती है। बुकिंग के लिए जवाब दें KEEP / NEW / CANCEL',
-    en: 'Rain is expected in your village. Please choose Keep / Reschedule / Cancel for your booking.',
+    en: 'Rain is expected in your village. For your booking, reply KEEP, NEW (new date) or CANCEL.',
   },
   repair: {
     hi: 'मशीन मरम्मत में है। जवाब दें KEEP / NEW / CANCEL',
-    en: 'The assigned machine is under repair. Your slot may change — please choose an option in the app.',
+    en: 'Your machine is in repair. Reply KEEP, NEW (new date) or CANCEL.',
   },
   reminder: {
     hi: 'आपका बिल बकाया है। कृपया नकद या UPI से भुगतान करें।',
@@ -279,7 +279,7 @@ export function SendMessagesPage() {
                 <p className="leading-relaxed">{textHi || '—'}</p>
               </div>
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
-                <p className="mb-1 text-[11px] font-semibold text-slate-500 uppercase">In-App (English)</p>
+                <p className="mb-1 text-[11px] font-semibold text-slate-500 uppercase">SMS + In-App (English)</p>
                 <p className="leading-relaxed">{textEn || '—'}</p>
               </div>
             </CardContent>

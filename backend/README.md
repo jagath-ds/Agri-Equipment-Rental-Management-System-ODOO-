@@ -66,6 +66,9 @@ Everything inside one `with conn.transaction():` block is saved together, or not
 SMS are sent only after that block, so nobody gets a message about something that was not saved.
 
 `schema.sql` holds the tables, `seed.py` the demo data script and `seed_data.py` its names and numbers.
+`seed_history.py` adds a year of generated history on top: 135 more farmers, 380 more finished jobs and
+the bookings for the next two weeks. The amounts and crop seasons are in `seed_history_data.py`.
+The tests use only the small set, so they stay fast.
 
 ## Real SMS
 

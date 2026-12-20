@@ -28,6 +28,11 @@ def find_farmer_by_phone(conn, phone):
     ).fetchone()
 
 
+def find_preferred_lang(conn, user_id):
+    row = conn.execute("SELECT preferred_lang FROM users WHERE id = %s", (user_id,)).fetchone()
+    return row["preferred_lang"] if row else None
+
+
 def list_users(conn, search, role):
     conditions = ["TRUE"]
     values = []

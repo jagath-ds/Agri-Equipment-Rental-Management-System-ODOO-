@@ -7,6 +7,7 @@ from queries import bookings as bookings_q
 from queries import notifications as notifications_q
 from services.bookings import cancel_booking
 from services.callbacks import ask_for_new_date
+from services.sms_language import choose_sms_text
 
 ALERT_TYPES = ("rain", "repair")
 
@@ -19,6 +20,7 @@ def create_notification(
     text_hi: str,
     text_en: str,
     booking_id: int | None = None,
+    sms_en: str | None = None,
 ) -> tuple[str, str, int]:
     notifications_q.insert_notification(
         conn,
@@ -28,7 +30,7 @@ def create_notification(
         text_hi=text_hi,
         text_en=text_en,
     )
-    return phone, text_hi, user_id
+    return phone, choose_sms_text(conn, user_id, text_hi, sms_en or text_en), user_id
 
 
 def tell_office(conn, notif_type, text_hi, text_en):
@@ -123,6 +125,7 @@ def trigger_repair_alerts(conn: psycopg.Connection, machine: dict, issue: str) -
                 text_hi=text_hi,
                 text_en=text_en,
                 booking_id=row["booking_id"],
+                sms_en=f"Machine {code} is in repair. Reply KEEP, NEW (new date) or CANCEL.",
             )
         )
 

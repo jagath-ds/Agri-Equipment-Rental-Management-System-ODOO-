@@ -20,6 +20,7 @@
 1. Click **Devendra Patidar** (`farmer`, `9826011001`) — opens in **Hindi** automatically.
 2. Open **मेरे खेत** (`/fields`) → click **खेत जोड़ें** → enter `4` **बीघा** → save. Show that the server converts & saves it in **acres**.
 3. Open **नई बुकिंग करें** (`/bookings/new`) → pick **Seed Drill** and tomorrow's date → type any time between 6:00 am and 7:30 pm, for example 7:10 to 12:45 → tap **बुकिंग पक्की करें**. The message shows **Queue `#`** and the **4-digit Job Code**.
+   - **SMS language:** above the button, the farmer picks **हिन्दी** or **English**. From then on every SMS (booking, bill, rain alert, reply to `DUE`) comes in that language. The app also opens in it at the next login, so pick **हिन्दी** again if later steps should stay in Hindi. Show the result in **Audit & SMS Logs**.
    - **Same slot twice:** log in as **Sunita Bai** in a private window. In both windows pick **Combine Harvester**, the same date and the same time. Confirm in one. Within a few seconds the other says the time is taken and offers the next free one.
 4. **Isolation proof:** manually open `/bookings/2` (belongs to Sunita Bai) → renders **`404 Record not found`**.
 

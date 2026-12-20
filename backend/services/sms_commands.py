@@ -20,15 +20,32 @@ MACHINE_CODES = {
 }
 
 REPLIES = {
-    "no_slot": "उस दिन मशीन खाली नहीं है। दूसरी तारीख भेजें।",
-    "next_booking": "अगली बुकिंग: {start_at:%d-%m %H:%M}, मशीन {machine}",
-    "no_booking": "आपकी कोई बुकिंग नहीं है।",
-    "due": "आपका बकाया ₹{due:,.2f} है।",
-    "no_due": "आपका कोई बकाया नहीं है।",
-    "kept": "ठीक है, बुकिंग पक्की रहेगी।",
-    "new_date": "ठीक है, नई तारीख के लिए हम फोन करेंगे।",
-    "call_back": "हम आपको जल्दी फोन करेंगे।",
+    "hi": {
+        "no_slot": "उस दिन मशीन खाली नहीं है। दूसरी तारीख भेजें।",
+        "next_booking": "अगली बुकिंग: {start_at:%d-%m %H:%M}, मशीन {machine}",
+        "no_booking": "आपकी कोई बुकिंग नहीं है।",
+        "due": "आपका बकाया ₹{due:,.2f} है।",
+        "no_due": "आपका कोई बकाया नहीं है।",
+        "kept": "ठीक है, बुकिंग पक्की रहेगी।",
+        "new_date": "ठीक है, नई तारीख के लिए हम फोन करेंगे।",
+        "call_back": "हम आपको जल्दी फोन करेंगे।",
+    },
+    "en": {
+        "no_slot": "No machine is free on that day. Please send another date.",
+        "next_booking": "Next booking: {start_at:%d-%m %H:%M}, machine {machine}",
+        "no_booking": "You have no upcoming bookings.",
+        "due": "Your outstanding amount is Rs {due:,.2f}.",
+        "no_due": "You have nothing to pay.",
+        "kept": "OK, your booking stays as it is.",
+        "new_date": "OK, we will call you to set a new date.",
+        "call_back": "We will call you back soon.",
+    },
 }
+
+
+def reply_to(farmer, name, **values):
+    lang = farmer["preferred_lang"] if farmer else "hi"
+    return REPLIES[lang][name].format(**values)
 
 
 def find_next_date(text, today):
@@ -60,17 +77,21 @@ def book(conn, access, phone, words):
     if day is None or machine_type is None or machine_type["is_small_tool"] or field is None:
         return None
     confirmation = book_first_free_slot(conn, access, field["id"], machine_type["id"], day)
-    return confirmation or REPLIES["no_slot"]
+    return confirmation or reply_to(access.user, "no_slot")
 
 
 def status(conn, access, phone, words):
     booking = sms_q.find_next_booking(conn, access.user["id"])
-    return REPLIES["next_booking"].format(**booking) if booking else REPLIES["no_booking"]
+    if booking is None:
+        return reply_to(access.user, "no_booking")
+    return reply_to(access.user, "next_booking", **booking)
 
 
 def due(conn, access, phone, words):
     amount = sms_q.find_amount_due(conn, access.user["id"])
-    return REPLIES["due"].format(due=amount) if amount else REPLIES["no_due"]
+    if not amount:
+        return reply_to(access.user, "no_due")
+    return reply_to(access.user, "due", due=amount)
 
 
 def keep(conn, access, phone, words):
@@ -78,7 +99,7 @@ def keep(conn, access, phone, words):
     if alert is None:
         return None
     save_response(conn, access.user, alert, "keep")
-    return REPLIES["kept"]
+    return reply_to(access.user, "kept")
 
 
 def new_date(conn, access, phone, words):
@@ -87,7 +108,7 @@ def new_date(conn, access, phone, words):
         return None
     save_response(conn, access.user, alert, "reschedule")
     ask_for_new_date(conn, access.user, alert["booking_id"])
-    return REPLIES["new_date"]
+    return reply_to(access.user, "new_date")
 
 
 def cancel(conn, access, phone, words):
@@ -121,5 +142,5 @@ def handle(conn, farmer, phone, text):
     reply = run_command(conn, farmer, phone, text.upper().split())
     if reply is None:
         add_callback(conn, farmer, phone, f"SMS: {text}")
-        return REPLIES["call_back"]
+        return reply_to(farmer, "call_back")
     return reply

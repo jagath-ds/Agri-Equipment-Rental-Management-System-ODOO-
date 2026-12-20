@@ -72,7 +72,7 @@ Farmers can interact with the rental desk over SMS via `POST /api/sms/incoming` 
 | `NEW` | Requests a new date and opens a staff callback. |
 | `CANCEL` | Cancels the affected booking and closes the open alert. |
 
-Replies are sent in Hindi only **after** the database transaction commits. Incoming messages are saved outside the command transaction so failed commands remain logged.
+Every SMS goes out in the language the farmer chose (Hindi or English). The farmer picks it when signing up or booking; staff can set it when adding a farmer or booking for one. Unknown numbers get Hindi. Replies are sent only **after** the database transaction commits. Incoming messages are saved outside the command transaction so failed commands remain logged.
 
 ---
 
@@ -143,6 +143,9 @@ Key architectural decisions:
 │   ├── schema.sql       # PostgreSQL schema (19 tables + indexes)
 │   ├── seed.py          # drops/recreates tables and loads demo data
 │   ├── seed_data.py     # seeded users, villages, fleet, jobs, repairs, loans & subsidy
+│   ├── seed_history.py  # generates a year of extra farmers, jobs, bills, rentals and messages
+│   ├── seed_history_data.py # how much to generate, crop seasons, names and texts
+│   ├── seed_tools.py    # small date and money helpers for the seed scripts
 │   ├── .env.example
 │   └── README.md
 ├── frontend/
@@ -276,7 +279,7 @@ Seeded password for all accounts: **`password`**
 | Farmer | Devendra Patidar | `9826011001` | Depalpur | HI |
 | Farmer | Sunita Bai | `9826011002` | Sanwer | HI |
 
-Seed data includes 40 villages across Indore/Dewas/Dhar, 5 roles, 4 office staff, 10 operators, 15 farmers, 8 tractors, 5 seed drills, 2 combine harvesters, 2 straw reapers, 6 sprayers, 4 water pumps, 20 historical jobs, 1 active day's job, 1 overdue sprayer rental, 2 repair records, 2 tractor loans/EMIs, and a 40% harvester subsidy claim.
+Seed data includes 40 villages across Indore/Dewas/Dhar, 5 roles, 4 office staff, 10 operators, 150 farmers (about a quarter choose English SMS), 8 tractors, 5 seed drills, 2 combine harvesters, 2 straw reapers, 6 sprayers, 4 water pumps, 400 finished jobs over the past year that follow the crop seasons (with job logs, diesel, bills and payments), 3 jobs for today, 15 upcoming bookings, 63 tool rentals (1 overdue), 30 repairs, 2 tractor loans with a year of EMIs, a 40% harvester subsidy claim, and realistic callbacks, notifications, SMS and audit logs.
 
 ---
 

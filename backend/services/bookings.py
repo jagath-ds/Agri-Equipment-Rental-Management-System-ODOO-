@@ -7,6 +7,7 @@ from core.errors import BadRequest, Conflict, NotFound
 from core.rbac import apply_scope
 from queries import bookings as bookings_q
 from queries import notifications as notifications_q
+from queries.common import update_row
 from schemas.booking import BookingCreate
 from services.callbacks import close_callback, close_new_date_callback, lock_open_callback
 from services.scheduling import (
@@ -20,6 +21,7 @@ from services.scheduling import (
     lock_and_verify_resources,
     working_hours,
 )
+from services.sms_language import choose_sms_text
 
 SMS_BOOKING_HOURS = 2
 
@@ -112,6 +114,15 @@ def notify_farmer(conn, booking, text_hi, text_en):
     notifications_q.insert_notification(
         conn, booking["farmer_id"], booking["id"], "confirm", text_hi, text_en
     )
+    return choose_sms_text(conn, booking["farmer_id"], text_hi, text_en)
+
+
+def save_sms_language(conn, user, farmer, lang):
+    if lang is None or lang == farmer["preferred_lang"]:
+        return
+    update_row(conn, "users", farmer["id"], {"preferred_lang": lang})
+    changes = {"preferred_lang": {"from": farmer["preferred_lang"], "to": lang}}
+    log_action(conn, user, "users", farmer["id"], "update", changes)
 
 
 def create_booking(conn, access, data):
@@ -158,15 +169,16 @@ def create_booking(conn, access, data):
         if data.callback_id is not None:
             close_callback(conn, access.user, data.callback_id, booking)
 
+        save_sms_language(conn, access.user, farmer, data.preferred_lang)
         when = f"{start_at:%d-%m %H:%M}"
         text_hi = f"बुकिंग पक्की! क्यू #{queue_no}, कोड {job_code} ({when})"
         text_en = f"Booking confirmed! Queue #{queue_no}, Job Code {job_code} on {when}."
-        notify_farmer(conn, booking, text_hi, text_en)
+        sms_text = notify_farmer(conn, booking, text_hi, text_en)
         if booking["operator_id"]:
             tell_operator(conn, booking)
         details = {"machine_id": machine_id, "tractor_id": tractor_id, "queue_no": queue_no}
         log_action(conn, access.user, "bookings", booking["id"], "create", details)
-    return booking, text_hi
+    return booking, sms_text
 
 
 def reschedule_booking(conn, access, booking_id, start_at, end_at):
@@ -194,14 +206,14 @@ def reschedule_booking(conn, access, booking_id, start_at, end_at):
         when = f"{start_at:%d-%m %H:%M}"
         text_hi = f"बुकिंग #{booking_id} का नया समय: {when}, क्यू #{queue_no}।"
         text_en = f"Booking #{booking_id} rescheduled to {when}. Queue #{queue_no}."
-        notify_farmer(conn, booking, text_hi, text_en)
+        sms_text = notify_farmer(conn, booking, text_hi, text_en)
         if existing["operator_id"] and existing["operator_id"] != resources[2]:
             tell_operator_removed(conn, existing)
         if booking["operator_id"]:
             tell_operator(conn, booking)
         details = {"rescheduled_to": start_at.isoformat(), "queue_no": queue_no}
         log_action(conn, access.user, "bookings", booking_id, "update", details)
-    return booking, text_hi
+    return booking, sms_text
 
 
 def move_booking(conn, access, booking_id):
@@ -231,14 +243,14 @@ def move_booking(conn, access, booking_id):
             f"Booking #{booking_id} now has {machines} with {booking['operator_name']}. "
             f"Same time: {when}."
         )
-        notify_farmer(conn, booking, text_hi, text_en)
+        sms_text = notify_farmer(conn, booking, text_hi, text_en)
         if resources[2] != current[2]:
             if current[2]:
                 tell_operator_removed(conn, existing)
             tell_operator(conn, booking)
         details = {"moved_from": current, "moved_to": resources}
         log_action(conn, access.user, "bookings", booking_id, "update", details)
-    return booking, text_hi
+    return booking, sms_text
 
 
 def tell_operator(conn, booking):
@@ -271,11 +283,11 @@ def cancel_booking(conn, access, booking_id):
 
         text_hi = f"बुकिंग #{booking_id} रद्द कर दी गई है।"
         text_en = f"Booking #{booking_id} has been cancelled."
-        notify_farmer(conn, booking, text_hi, text_en)
+        sms_text = notify_farmer(conn, booking, text_hi, text_en)
         if booking["operator_id"]:
             tell_operator_removed(conn, booking)
         log_action(conn, access.user, "bookings", booking_id, "update", {"status": "cancelled"})
-    return booking, text_hi
+    return booking, sms_text
 
 
 def book_first_free_slot(conn, access, field_id, machine_type_id, day):
@@ -288,8 +300,8 @@ def book_first_free_slot(conn, access, field_id, machine_type_id, day):
             end_at=slot["end_at"],
         )
         try:
-            _, text_hi = create_booking(conn, access, data)
-            return text_hi
+            _, sms_text = create_booking(conn, access, data)
+            return sms_text
         except Conflict:
             continue
     return None

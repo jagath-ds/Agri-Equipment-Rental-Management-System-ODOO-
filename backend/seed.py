@@ -1,7 +1,6 @@
-from calendar import monthrange
 from collections import defaultdict
-from datetime import date, datetime, time, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from datetime import datetime, time, timedelta
+from decimal import Decimal
 
 import seed_data as data
 from config import IST
@@ -9,29 +8,11 @@ from core.rbac import MODULES
 from core.security import hash_password
 from database import create_tables, pool
 from queries.common import insert_many, insert_row
-from queries.seed import drop_all_tables
+from queries.seed import count_rows, drop_all_tables
 from rules.tool_rentals import V4_TOOL_PRICING
-
-DIESEL_PRICE = Decimal("92")
-DIESEL_PER_HOUR = {"tractor": Decimal("4"), "harvester": Decimal("10")}
-
-
-def rupees(amount):
-    return amount.quantize(Decimal("0.01"), ROUND_HALF_UP)
-
-
-def first_name(name):
-    return name.split()[0]
-
-
-def at(days_ago, hour):
-    day = datetime.now(IST).date() - timedelta(days=days_ago)
-    return datetime.combine(day, time(hour), IST)
-
-
-def add_months(day, months):
-    year, month = divmod(day.year * 12 + day.month - 1 + months, 12)
-    return date(year, month + 1, min(day.day, monthrange(year, month + 1)[1]))
+from seed_history import add_history
+from seed_history_data import NEW_FARMERS
+from seed_tools import DIESEL_PER_HOUR, DIESEL_PRICE, add_months, at, first_name, rupees
 
 
 def permission_row(role_id, module, letters, scope):
@@ -308,6 +289,12 @@ def fill(conn):
         seed_finances(conn, machine_ids)
 
 
+def fill_demo(conn):
+    with conn.transaction():
+        fill(conn)
+        add_history(conn)
+
+
 def print_logins():
     logins = defaultdict(list)
     for role, name, _, phone, _ in data.OFFICE:
@@ -320,10 +307,19 @@ def print_logins():
     for role in data.ROLES:
         for name, phone in logins[role]:
             print(f"  {role:<10}{phone}  {name}")
+    print(f"\nAnd {NEW_FARMERS} more farmers with the same password.")
+
+
+def print_totals(totals):
+    print("\nIn the database now:\n")
+    for name, total in totals.items():
+        print(f"  {total:>5}  {name}")
 
 
 if __name__ == "__main__":
     with pool:
         with pool.connection() as conn:
-            fill(conn)
+            fill_demo(conn)
+            totals = count_rows(conn)
     print_logins()
+    print_totals(totals)

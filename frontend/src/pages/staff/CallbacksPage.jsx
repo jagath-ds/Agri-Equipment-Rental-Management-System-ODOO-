@@ -9,6 +9,7 @@ import { useToast } from '@/hooks/useToast';
 import { useI18n } from '@/i18n';
 import { formatIST } from '@/lib/format';
 import { ActionGuard } from '@/components/shared/ActionGuard';
+import { ShowMoreList } from '@/components/shared/ShowMoreList';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { NetworkErrorState } from '@/components/feedback/ErrorState';
 import { PageSkeleton } from '@/components/feedback/LoadingSkeleton';
@@ -149,7 +150,7 @@ export function CallbacksPage() {
         </Card>
       ) : (
         <div className="space-y-3">
-          {callbacks.map((cb) => (
+          <ShowMoreList items={callbacks}>{(cb) => (
             <Card key={cb.id}>
               <CardContent className="flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center">
                 <div className="min-w-0 space-y-1">
@@ -210,7 +211,7 @@ export function CallbacksPage() {
                 )}
               </CardContent>
             </Card>
-          ))}
+          )}</ShowMoreList>
         </div>
       )}
     </div>

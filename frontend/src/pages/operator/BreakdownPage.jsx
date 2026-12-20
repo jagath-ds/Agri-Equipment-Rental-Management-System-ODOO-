@@ -9,6 +9,7 @@ import { useToast } from '@/hooks/useToast';
 import { useI18n } from '@/i18n';
 import { machineName } from '@/lib/names';
 import { formatINR, formatIST } from '@/lib/format';
+import { ShowMoreList } from '@/components/shared/ShowMoreList';
 import { ActionGuard } from '@/components/shared/ActionGuard';
 import { RepairDoneDialog } from '@/components/shared/RepairDoneDialog';
 import { StatusBadge } from '@/components/shared/StatusBadge';
@@ -149,7 +150,7 @@ export function BreakdownPage() {
           <CardTitle className="text-base">{t('operator.breakdown.history')}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2.5">
-          {repairs.map((r) => (
+          <ShowMoreList items={repairs} step={10}>{(r) => (
             <div
               key={r.id}
               className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 px-3 py-3 text-sm dark:border-slate-800"
@@ -177,7 +178,7 @@ export function BreakdownPage() {
                 </ActionGuard>
               )}
             </div>
-          ))}
+          )}</ShowMoreList>
         </CardContent>
       </Card>
 

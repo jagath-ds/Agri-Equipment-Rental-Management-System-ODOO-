@@ -54,7 +54,7 @@ def get_field_by_id(conn: psycopg.Connection, field_id: int) -> dict | None:
 
 def get_active_farmer(conn: psycopg.Connection, farmer_id: int) -> dict | None:
     sql = """
-        SELECT users.id, users.name, users.phone, users.group_discount_pct
+        SELECT users.id, users.name, users.phone, users.group_discount_pct, users.preferred_lang
         FROM users
         JOIN roles ON roles.id = users.role_id
         WHERE users.id = %s AND users.is_active AND roles.name = 'farmer'

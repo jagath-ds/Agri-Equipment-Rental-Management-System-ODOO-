@@ -12,6 +12,7 @@ import { villageName } from '@/lib/names';
 import { ActionGuard } from '@/components/shared/ActionGuard';
 import { DataTable } from '@/components/shared/DataTable';
 import { FormDialog } from '@/components/shared/FormDialog';
+import { SmsLanguageChoice } from '@/components/shared/SmsLanguageChoice';
 import { NetworkErrorState } from '@/components/feedback/ErrorState';
 import { PageSkeleton } from '@/components/feedback/LoadingSkeleton';
 import { Badge } from '@/components/ui/Badge';
@@ -25,6 +26,7 @@ const EMPTY_FORM = {
   field_name: '',
   unit: 'bigha',
   size: '',
+  preferred_lang: 'hi',
 };
 
 // Staff Farmers directory with phone search, 30-second quick-create, and one-click Book Now.
@@ -79,6 +81,7 @@ export function FarmersPage() {
       name: form.name.trim(),
       phone: form.phone,
       village_id: Number(form.village_id),
+      preferred_lang: form.preferred_lang,
       ...(hasName ? { field_name: form.field_name.trim(), size: Number(form.size), unit: form.unit } : {}),
     });
   };
@@ -90,6 +93,11 @@ export function FarmersPage() {
     { key: 'name', header: t('staff.farmers.name'), render: (r) => (lang === 'hi' ? r.name_hi || r.name : r.name) },
     { key: 'phone', header: t('staff.farmers.phone'), render: (r) => <span className="font-mono">+91 {r.phone}</span> },
     { key: 'village_name', header: t('staff.farmers.village'), render: (r) => (villageName(r.village_name, lang)) },
+    {
+      key: 'preferred_lang',
+      header: t('smsLanguage.title'),
+      render: (r) => (r.preferred_lang === 'en' ? 'English' : 'हिन्दी'),
+    },
     {
       key: 'group_discount_pct',
       header: lang === 'hi' ? 'समूह छूट' : 'Group Disc.',
@@ -203,6 +211,12 @@ export function FarmersPage() {
             ))}
           </select>
         </div>
+
+        <SmsLanguageChoice
+          value={form.preferred_lang}
+          onChange={(preferred_lang) => setForm((f) => ({ ...f, preferred_lang }))}
+          hint={t('smsLanguage.hintStaff')}
+        />
 
         <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 sm:grid-cols-3 dark:border-slate-800">
           <div className="sm:col-span-3">

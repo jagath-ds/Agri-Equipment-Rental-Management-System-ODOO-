@@ -5,6 +5,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useI18n } from '@/i18n';
 import { machineName, unitName } from '@/lib/names';
 import { formatINR, formatISTDate } from '@/lib/format';
+import { ShowMoreList } from '@/components/shared/ShowMoreList';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { NetworkErrorState } from '@/components/feedback/ErrorState';
 import { PageSkeleton } from '@/components/feedback/LoadingSkeleton';
@@ -68,7 +69,7 @@ export function BillsPage() {
         </Card>
       ) : (
         <div className="space-y-3">
-          {items.map((bill) => (
+          <ShowMoreList items={items}>{(bill) => (
             <Card key={bill.id}>
               <CardContent className="space-y-3 p-5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -171,7 +172,7 @@ export function BillsPage() {
                 </div>
               </CardContent>
             </Card>
-          ))}
+          )}</ShowMoreList>
         </div>
       )}
     </div>

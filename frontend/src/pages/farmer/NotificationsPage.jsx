@@ -15,6 +15,7 @@ import { useToast } from '@/hooks/useToast';
 import { useI18n } from '@/i18n';
 import { formatIST } from '@/lib/format';
 import { ActionGuard } from '@/components/shared/ActionGuard';
+import { ShowMoreList } from '@/components/shared/ShowMoreList';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { NetworkErrorState } from '@/components/feedback/ErrorState';
 import { PageSkeleton } from '@/components/feedback/LoadingSkeleton';
@@ -96,7 +97,7 @@ export function NotificationsPage() {
         </Card>
       ) : (
         <div className="space-y-3">
-          {items.map((n) => {
+          <ShowMoreList items={items}>{(n) => {
             const isActionable = ACTIONABLE_TYPES.has(n.type) && n.booking_id;
             const primaryText = lang === 'hi' ? n.text_hi : n.text_en;
             const secondaryText = lang === 'hi' ? n.text_en : n.text_hi;
@@ -218,7 +219,7 @@ export function NotificationsPage() {
                 </CardContent>
               </Card>
             );
-          })}
+          }}</ShowMoreList>
         </div>
       )}
     </div>

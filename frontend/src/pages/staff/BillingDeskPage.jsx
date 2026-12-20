@@ -10,6 +10,7 @@ import { machineName, unitName } from '@/lib/names';
 import { formatINR, formatIST, formatISTDate } from '@/lib/format';
 import { ActionGuard } from '@/components/shared/ActionGuard';
 import { FormDialog } from '@/components/shared/FormDialog';
+import { ShowMoreList } from '@/components/shared/ShowMoreList';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { NetworkErrorState } from '@/components/feedback/ErrorState';
 import { PageSkeleton } from '@/components/feedback/LoadingSkeleton';
@@ -137,7 +138,7 @@ export function BillingDeskPage() {
 
       {/* Bills list */}
       <div className="space-y-3">
-        {bills.map((bill) => (
+        <ShowMoreList items={bills}>{(bill) => (
           <Card key={bill.id} className={printId && printId !== bill.id ? 'print:hidden' : ''}>
             <CardContent className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center">
               <div className="min-w-0 space-y-1">
@@ -196,7 +197,7 @@ export function BillingDeskPage() {
               </div>
             </CardContent>
           </Card>
-        ))}
+        )}</ShowMoreList>
       </div>
 
       {/* Recent payments */}
@@ -205,7 +206,7 @@ export function BillingDeskPage() {
           <CardTitle className="text-base">{t('staff.billing.recentPayments')}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
-          {payments.map((p) => (
+          <ShowMoreList items={payments} step={10}>{(p) => (
             <div
               key={p.id}
               className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 px-3 py-2 text-xs dark:border-slate-800"
@@ -217,7 +218,7 @@ export function BillingDeskPage() {
                 {formatINR(p.amount)} • {formatIST(p.created_at, lang)}
               </span>
             </div>
-          ))}
+          )}</ShowMoreList>
         </CardContent>
       </Card>
 

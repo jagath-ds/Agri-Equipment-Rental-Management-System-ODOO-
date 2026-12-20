@@ -20,7 +20,7 @@ def create_farmer(conn, user, data):
     pin = f"{secrets.randbelow(10**6):06d}"
     account = UserCreate(
         name=data.name, name_hi=data.name_hi, phone=data.phone, role="farmer",
-        village_id=data.village_id, password=pin,
+        village_id=data.village_id, password=pin, preferred_lang=data.preferred_lang,
     )
     with conn.transaction():
         farmer = create_user(conn, user, account)

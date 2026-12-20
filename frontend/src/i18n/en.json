@@ -77,7 +77,13 @@
     "emptyTitle": "No records found",
     "emptyDesc": "Nothing matches your filters yet. Once added, rows will appear here.",
     "actions": "Actions",
-    "page": "Page {{page}} of {{pages}}"
+    "page": "Page {{page}} of {{pages}}",
+    "showMore": "Show more ({{count}} left)"
+  },
+  "smsLanguage": {
+    "title": "SMS language",
+    "hintFarmer": "Booking messages, bills and alerts will come in this language. The app also opens in it.",
+    "hintStaff": "Ask the farmer. Booking messages, bills and alerts will go out in this language."
   },
   "dialog": {
     "cancel": "Cancel",
@@ -309,7 +315,7 @@
     },
     "messages": {
       "title": "Send Messages",
-      "subtitle": "Send targeted Hindi + English in-app notifications & SMS (via Android Gateway).",
+      "subtitle": "The app shows both languages. The SMS goes out in the language each farmer chose.",
       "recipientType": "Recipient",
       "targetFarmer": "Individual Farmer",
       "targetVillage": "Entire Village",

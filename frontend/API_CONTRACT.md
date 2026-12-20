@@ -24,11 +24,11 @@ Every error is `{"detail": "a message people can read"}`.
 |---|---|
 | Login | `POST /auth/login`, `GET /me` |
 | Fields | `GET, POST /fields`, `PATCH, DELETE /fields/{id}` with `{name, village_id, size, unit: "bigha" or "acre", farmer_id?}` |
-| Book a machine | `GET /availability?machine_type_id=&field_id=&date=&booking_id=` for the `free` times of a day, `GET /availability/check?...&start_at=&end_at=` for one chosen time (06:00 to 19:30, at least 30 minutes), `POST /bookings` with `{machine_type_id, field_id, crop, start_at, end_at, farmer_id?, callback_id?}` |
+| Book a machine | `GET /availability?machine_type_id=&field_id=&date=&booking_id=` for the `free` times of a day, `GET /availability/check?...&start_at=&end_at=` for one chosen time (06:00 to 19:30, at least 30 minutes), `POST /bookings` with `{machine_type_id, field_id, crop, start_at, end_at, farmer_id?, callback_id?, preferred_lang?}`. `preferred_lang` (`hi` or `en`) is saved on the farmer and decides the language of every SMS |
 | Bookings | `GET /bookings`, `GET /bookings/{id}`, `GET /bookings/{id}/photo`, `PATCH /bookings/{id}/reschedule`, `PATCH /bookings/{id}/move` (staff), `PATCH /bookings/{id}/cancel` |
 | Notifications | `GET /notifications?mine=true`, `PATCH /notifications/{id}/read`, `PATCH /notifications/{id}/respond` with `{response: "keep", "reschedule" or "cancel"}` |
 | Callbacks | `GET /callbacks?status=open or done`, `POST /callbacks`, `PATCH /callbacks/{id}` with `{action: "no_booking" or "not_reachable"}` |
-| Farmers | `GET /farmers`, `POST /farmers`. The answer has a `pin` that is shown only once |
+| Farmers | `GET /farmers`, `POST /farmers` (`preferred_lang` is `hi` unless sent). The answer has a `pin` that is shown only once |
 | Schedule board | `GET /machines`, `GET /bookings`, `POST /alerts/rain` with `{date, village_ids}`, `GET /alerts/rain/status?date=` |
 | Send messages | `POST /messages/send` with `{target_type, farmer_id, village_id or booking_id, type, text_hi, text_en}` |
 | Machines | `PATCH /machines/{id}`, `GET /users/operators`, `PATCH /users/{id}/leave`, `POST /repairs`, `POST /repairs/{id}/done` |

@@ -14,6 +14,7 @@ class FarmerCreate(BaseModel):
     field_name: Name | None = None
     size: Decimal | None = Field(default=None, gt=0, lt=100000)
     unit: Literal["bigha", "acre"] = "bigha"
+    preferred_lang: Literal["hi", "en"] = "hi"
 
     @model_validator(mode="after")
     def field_is_complete(self):
@@ -30,6 +31,7 @@ class FarmerOut(BaseModel):
     village_id: int | None
     village_name: str | None
     group_discount_pct: Number
+    preferred_lang: str
 
 
 class NewFarmerOut(FarmerOut):

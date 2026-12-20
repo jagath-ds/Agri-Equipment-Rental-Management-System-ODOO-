@@ -10,6 +10,7 @@ import { useI18n } from '@/i18n';
 import { villageName } from '@/lib/names';
 import { formatISTDate } from '@/lib/format';
 import { ActionGuard } from '@/components/shared/ActionGuard';
+import { ShowMoreList } from '@/components/shared/ShowMoreList';
 import { FormDialog } from '@/components/shared/FormDialog';
 import { NetworkErrorState } from '@/components/feedback/ErrorState';
 import { PageSkeleton } from '@/components/feedback/LoadingSkeleton';
@@ -145,7 +146,7 @@ export function FieldsPage() {
         </Card>
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {fields.map((field) => (
+          <ShowMoreList items={fields} step={24}>{(field) => (
             <Card key={field.id} className="transition hover:border-emerald-300 dark:hover:border-emerald-800">
               <CardContent className="flex h-full flex-col justify-between gap-4 p-5">
                 <div className="flex items-start justify-between gap-2">
@@ -189,7 +190,7 @@ export function FieldsPage() {
                 </div>
               </CardContent>
             </Card>
-          ))}
+          )}</ShowMoreList>
         </div>
       )}
 
